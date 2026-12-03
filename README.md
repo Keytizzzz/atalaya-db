@@ -72,7 +72,7 @@ En **Servidores → Enrolar servidor** registra:
 
 Deja activadas *Cifrar la conexión* y *Confiar en el certificado del servidor*.
 
-## 4. Módulos incluidos en este avance (Unidades 1, 2 y 3)
+## 4. Módulos
 
 | Unidad | Módulo | Qué hace |
 |---|---|---|
@@ -80,6 +80,32 @@ Deja activadas *Cifrar la conexión* y *Confiar en el certificado del servidor*.
 | U2 | Acceso y enrolamiento | Login, registro, recuperar contraseña, enrolar/editar servidores con prueba de conexión real |
 | U3 | Bases de datos | Modelo de recuperación, estado, tamaño, memoria, CPU, IO Stall; copiar, snapshot, mover archivos, excluir del monitoreo |
 | U3 | Planeación de capacidad | CPU, memoria y almacenamiento (disponible / en uso / ideal) con semáforo; latencias; proyección de crecimiento por regresión lineal |
+| U4 | Consultas optimizadas | Analiza procedimientos y la caché de planes con reglas heurísticas (SELECT *, funciones en filtros, LIKE '%…', índices faltantes, escaneos, conversiones implícitas, estadísticas viejas) y estima el % de mejora |
+| U4 | Configuración | sys.configurations comparada contra buenas prácticas (memoria, paralelismo, respaldos, seguridad); cambios con sp_configure |
+| U4 | Desempeño | Esperas principales con explicación, consultas más pesadas, sesiones activas, bloqueos con head blocker y KILL |
+| U4 | Recomendaciones | Chequeos de buenas prácticas por base e instancia con explicación y script; los cambios seguros se aplican con un clic |
+| U5 | Respaldo y recuperación | Pestañas Activas / Historial / Insight; respaldos completos, diferenciales y de log con compresión, copy only, truncado de log y cifrado AES-256; restauración con cadena automática; limpieza de respaldos antiguos |
+| U6 | Errores severos | Errores del log de SQL Server por instancia (origen, número, severidad, fecha, mensaje) con búsqueda y filtros; los de severidad ≥ 17 generan notificación |
+| U6 | Análisis de trazas | Sesión de Extended Events que captura lotes, RPC, errores y cambios de esquema, correlacionados con los objetos de la base |
+| U6 | Alertas | Reglas de umbral configurables (CPU, disco, Health Score, errores, servidor caído) evaluadas tras cada muestra; notificación al disparar y al normalizarse |
+| U6 | Clasificación de datos | Detección de columnas sensibles por nombre y contenido (con enmascaramiento) y etiquetado con ADD SENSITIVITY CLASSIFICATION |
+| Extra | Documentación | Diccionario de datos automático, diagrama entidad-relación, descripciones MS_Description editables y descarga en Markdown |
+| U6 | Advertencias y predicciones | Regresión lineal de disco, errores y CPU con semáforo |
+| U6 | Control de acceso | Usuarios, roles, expiración, habilitar/deshabilitar, restablecer contraseña, checklist de servidores, panel de credenciales y bitácora de actividad (exportable a CSV) |
+
+### Cómo agregar un módulo nuevo
+
+1. Crea `app/modulos/<clave>/routes.py` con `bp = Blueprint("<clave>", ...)` y una vista llamada `principal`.
+   `<clave>` es la misma que aparece en `app/menu.py`. La aplicación lo registra sola y el ícono del menú deja de decir "pronto".
+2. Pon la lógica en `app/servicios/`, las vistas en `app/templates/<carpeta>/` y las pruebas en `tests/`.
+3. Si tu módulo debe ejecutarse después de cada muestra del recolector, registra una función en
+   `app.extensions["atalaya_post_muestra"]` desde tu blueprint (ver `app/modulos/alertas/routes.py`).
+4. Si necesitas tablas o columnas nuevas, crea `database/0N_<nombre>.sql` (idempotente) y vuelve a correr `py scripts/inicializar.py`.
+
+Así cada integrante trabaja en sus propios archivos y no hay conflictos al unir las ramas.
+
+> Después de hacer `git pull` con módulos nuevos, ejecuta otra vez `py scripts/inicializar.py`: aplica los scripts
+> `database/04_*.sql`, `05_*.sql`, … sin borrar los datos existentes.
 
 ## 5. Logo
 
@@ -131,6 +157,6 @@ py -m unittest discover tests   # correr pruebas
 
 | Integrante | Rol |
 |---|---|
-| _Nombre 1_ | Backend, conexión al motor y recolector |
-| _Nombre 2_ | Interfaz, dashboards y monitoreo |
-| _Nombre 3_ | Seguridad, respaldos, pruebas y documentación |
+| Ortiz Moreno Keyla Denisse | Arquitectura y backend (U1, U2, U3; U4: consultas optimizadas, configuración y recomendaciones) |
+| Gómez Enciso Landon Donovan | Interfaz y monitoreo (U4: desempeño; U6: errores severos, trazas, alertas, advertencias y predicciones) |
+| Lizárraga Figueroa Samantha | Seguridad, pruebas y documentación (U5: respaldos; U6: control de acceso y clasificación de datos; documentación) |
