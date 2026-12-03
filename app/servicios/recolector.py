@@ -94,9 +94,17 @@ def ejecutar_ciclo(app):
             return
         for srv in servidores:
             try:
-                tomar_muestra(srv)
+                resultado = tomar_muestra(srv)
             except Exception as e:  # noqa: BLE001
                 print(f"[recolector] Error con {srv['alias']}: {e}")
+                continue
+            # Ganchos: otros módulos (p. ej. Alertas) pueden pedir que se les avise después de cada muestra
+            # registrándose en app.extensions["atalaya_post_muestra"]. Así no necesitan editar este archivo.
+            for gancho in app.extensions.get("atalaya_post_muestra", []):
+                try:
+                    gancho(srv, resultado)
+                except Exception as e:  # noqa: BLE001
+                    print(f"[recolector] Gancho {getattr(gancho, '__name__', gancho)} falló con {srv['alias']}: {e}")
         db_meta.cerrar_conexion()
 
 
