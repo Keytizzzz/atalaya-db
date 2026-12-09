@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block titulo %}Control de acceso{% endblock %}
+{% block contenido %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <ul class="nav nav-pills">
+        <li class="nav-item"><a class="nav-link active" href="{{ url_for('control_acceso.principal') }}"><i class="bi bi-people"></i> Usuarios</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('control_acceso.bitacora_actividad') }}"><i class="bi bi-journal-text"></i> Bitácora de actividad</a></li>
+    </ul>
+    <a class="btn btn-sm btn-atalaya ms-auto" href="{{ url_for('control_acceso.nuevo') }}"><i class="bi bi-person-plus"></i> Nuevo usuario</a>
+</div>
+
+<div class="row g-3 mb-3">
+    {% for etiqueta, valor, color in [
+        ('Credenciales registradas', total, '#75151D'),
+        ('Cuentas activas', estados['Activa'] + estados['Por expirar'], '#3E8E5E'),
+        ('Deshabilitadas o expiradas', estados['Deshabilitada'] + estados['Expirada'], '#8A6A6C'),
+        ('Bloqueadas por intentos', estados['Bloqueada'], '#B3261E'),
+        ('Por expirar (7 días)', estados['Por expirar'], '#C58B1F'),
+        ('Credenciales de servidores (cifradas)', credenciales_srv, '#26080A')] %}
+    <div class="col-md-4 col-xl-2"><div class="card at-kpi h-100" style="--kpi-color: {{ color }}"><div class="card-body">
+        <div class="etiqueta">{{ etiqueta }}</div><div class="valor">{{ valor }}</div>
+    </div></div></div>
+    {% endfor %}
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-4"><div class="card h-100">
+        <div class="card-header">Distribución de roles</div>
+        <div class="card-body"><canvas id="graficaRoles" height="200"></canvas></div>
+    </div></div>
+    <div class="col-lg-4"><div class="card h-100">
+        <div class="card-header">Estado de las cuentas</div>
+        <div class="card-body"><canvas id="graficaEstados" height="200"></canvas></div>
+    </div></div>
+    <div class="col-lg-4"><div class="card h-100">
+        <div class="card-header d-flex">Actividad reciente <a class="ms-auto small" style="text-transform:none;letter-spacing:0" href="{{ url_for('control_acceso.bitacora_actividad') }}">ver todo</a></div>
+        <ul class="list-group list-group-flush small">
+            {% for a in actividad %}
+            <li class="list-group-item"><span class="mono text-muted">{{ a.fecha.strftime('%d/%m %H:%M') }}</span>
+                <strong>{{ a.nombre or 'Sistema' }}</strong> · {{ a.accion }}</li>
+            {% else %}<li class="list-group-item text-muted">Sin actividad.</li>{% endfor %}
+        </ul>
+    </div></div>
+</div>
+
+<div class="card">
+    <div class="card-header d-flex flex-wrap align-items-center gap-2">Usuarios de la plataforma
+        <form method="get" class="ms-auto d-flex gap-2">
+            <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="Buscar nombre o correo">
+            <select class="form-select form-select-sm" name="estado" onchange="this.form.submit()">
+                <option value="">Todos los estados</option>
+                {% for e in colores %}<option value="{{ e }}" {% if e == filtro_estado %}selected{% endif %}>{{ e }}</option>{% endfor %}
+            </select>
+        </form>
+    </div>
+    <div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Expira</th><th class="text-center">Servidores</th><th>Último acceso</th><th></th></tr></thead>
+        <tbody>
+        {% for u in usuarios %}
+        <tr>
+            <td><span class="at-avatar d-inline-grid me-2" style="width:26px;height:26px">{{ u.nombre[:1]|upper }}</span>
+                <span class="fw-semibold">{{ u.nombre }}</span>{% if u.id_usuario == session.id_usuario %} <span class="badge bg-secondary">tú</span>{% endif %}
+                <div class="small text-muted ms-4 ps-2">{{ u.correo }}</div></td>
+            <td><span class="badge {{ 'text-bg-primary' if u.rol == 'Administrador' else 'bg-secondary' }}">{{ u.rol }}</span></td>
+            <td><span class="badge text-bg-{{ u.color }}">{{ u.estado }}</span></td>
+            <td class="mono small">{{ u.fecha_expiracion.strftime('%d/%m/%Y') if u.fecha_expiracion else 'Nunca' }}</td>
+            <td class="text-center mono">{{ 'Todos' if u.rol == 'Administrador' else u.servidores }}</td>
+            <td class="mono small">{{ u.ultimo_acceso.strftime('%d/%m/%Y %H:%M') if u.ultimo_acceso else '—' }}</td>
+            <td class="text-end">
+                <div class="dropdown">
+                    <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown"><i class="bi bi-three-dots"></i></button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><a class="dropdown-item" href="{{ url_for('control_acceso.editar', id_usuario=u.id_usuario) }}"><i class="bi bi-pencil"></i> Editar, rol y servidores</a></li>
+                        <li><form method="post" action="{{ url_for('control_acceso.alternar', id_usuario=u.id_usuario) }}">
+                            <button class="dropdown-item"><i class="bi {{ 'bi-toggle-off' if u.activo else 'bi-toggle-on' }}"></i> {{ 'Deshabilitar' if u.activo else 'Habilitar' }}</button></form></li>
+                        <li><form method="post" action="{{ url_for('control_acceso.restablecer', id_usuario=u.id_usuario) }}"
+                                  onsubmit="return confirm('¿Generar una contraseña temporal para {{ u.correo }}?')">
+                            <button class="dropdown-item"><i class="bi bi-key"></i> Restablecer contraseña</button></form></li>
+                        {% if u.estado == 'Bloqueada' %}
+                        <li><form method="post" action="{{ url_for('control_acceso.desbloquear', id_usuario=u.id_usuario) }}">
+                            <button class="dropdown-item"><i class="bi bi-unlock"></i> Desbloquear</button></form></li>
+                        {% endif %}
+                        <li><hr class="dropdown-divider"></li>
+                        <li><form method="post" action="{{ url_for('control_acceso.eliminar', id_usuario=u.id_usuario) }}"
+                                  onsubmit="return confirm('¿Eliminar la cuenta de {{ u.correo }}? Sus registros de bitácora se conservan.')">
+                            <button class="dropdown-item text-danger"><i class="bi bi-person-x"></i> Dar de baja</button></form></li>
+                    </ul>
+                </div>
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-4">No hay usuarios con esos filtros.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <div class="card-body border-top small text-muted">
+        Las contraseñas se guardan solo como hash <strong>bcrypt</strong>. Los administradores ven todos los servidores; los usuarios, solo los marcados en su checklist.
+        Una cuenta se bloquea 15 minutos tras 5 intentos fallidos.
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const roles = {{ roles | tojson }}, estados = {{ estados | tojson }};
+new Chart(document.getElementById('graficaRoles'), {
+    type: 'doughnut',
+    data: { labels: Object.keys(roles), datasets: [{ data: Object.values(roles), backgroundColor: [PALETA.vino, PALETA.palido, PALETA.rosa] }] },
+    options: { plugins: { legend: { position: 'bottom' } }, cutout: '62%' }
+});
+const coloresEstado = { 'Activa': '#3E8E5E', 'Por expirar': '#C58B1F', 'Bloqueada': '#B3261E', 'Expirada': '#8A6A6C', 'Deshabilitada': '#E4D1CF' };
+new Chart(document.getElementById('graficaEstados'), {
+    type: 'bar',
+    data: { labels: Object.keys(estados), datasets: [{ data: Object.values(estados), backgroundColor: Object.keys(estados).map(e => coloresEstado[e]) }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block titulo %}Bitácora de actividad{% endblock %}
+{% block contenido %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <ul class="nav nav-pills">
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('control_acceso.principal') }}"><i class="bi bi-people"></i> Usuarios</a></li>
+        <li class="nav-item"><a class="nav-link active" href="{{ url_for('control_acceso.bitacora_actividad') }}"><i class="bi bi-journal-text"></i> Bitácora de actividad</a></li>
+    </ul>
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="{{ url_for('control_acceso.bitacora_actividad', formato='csv', **f) }}"><i class="bi bi-filetype-csv"></i> Exportar CSV</a>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <form method="get" class="row g-2 align-items-end" style="text-transform:none;letter-spacing:0">
+            <div class="col-md-2"><label class="form-label small mb-0">Usuario</label>
+                <select class="form-select form-select-sm" name="usuario"><option value="">Todos</option>
+                    {% for u in usuarios %}<option value="{{ u.id_usuario }}" {% if f.usuario == u.id_usuario|string %}selected{% endif %}>{{ u.nombre }}</option>{% endfor %}
+                </select></div>
+            <div class="col-md-3"><label class="form-label small mb-0">Acción</label>
+                <select class="form-select form-select-sm" name="accion"><option value="">Todas</option>
+                    {% for a in acciones %}<option value="{{ a }}" {% if f.accion == a %}selected{% endif %}>{{ a }}</option>{% endfor %}
+                </select></div>
+            <div class="col-md-3"><label class="form-label small mb-0">Buscar en el detalle o la IP</label>
+                <input class="form-control form-control-sm" name="q" value="{{ f.q }}"></div>
+            <div class="col-md-3"><label class="form-label small mb-0">Fechas</label>
+                <div class="d-flex gap-1"><input type="date" class="form-control form-control-sm" name="desde" value="{{ f.desde }}">
+                    <input type="date" class="form-control form-control-sm" name="hasta" value="{{ f.hasta }}"></div></div>
+            <div class="col-md-1 d-flex gap-1"><button class="btn btn-sm btn-atalaya w-100"><i class="bi bi-funnel"></i></button>
+                <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('control_acceso.bitacora_actividad') }}"><i class="bi bi-x"></i></a></div>
+        </form>
+    </div>
+    <div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead><tr><th>Fecha y hora</th><th>Usuario</th><th>Acción</th><th>Detalle</th><th>IP</th></tr></thead>
+        <tbody>
+        {% for r in registros %}
+        <tr>
+            <td class="mono small text-nowrap">{{ r.fecha.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+            <td class="small">{{ r.nombre or 'Sistema / eliminado' }}{% if r.correo %}<div class="text-muted">{{ r.correo }}</div>{% endif %}</td>
+            <td><span class="badge {{ 'text-bg-danger' if 'FALLIDO' in r.accion or 'ERROR' in r.accion or 'BLOQUEADA' in r.accion else 'bg-secondary' }}">{{ r.accion }}</span></td>
+            <td class="small" style="max-width: 560px">{{ r.detalle }}</td>
+            <td class="mono small">{{ r.ip or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted py-4">Sin registros con estos filtros.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <div class="card-body border-top d-flex align-items-center small">
+        <span class="text-muted">{{ '{:,}'.format(total) }} registros · página {{ pagina }} de {{ paginas }}</span>
+        <div class="ms-auto d-flex gap-2">
+            {% if pagina > 1 %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('control_acceso.bitacora_actividad', pagina=pagina - 1, **f) }}">Anterior</a>{% endif %}
+            {% if pagina < paginas %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('control_acceso.bitacora_actividad', pagina=pagina + 1, **f) }}">Siguiente</a>{% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
