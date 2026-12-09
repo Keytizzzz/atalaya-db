@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block titulo %}Documentación{% endblock %}
+{% block contenido %}
+
+{% if not servidores %}
+<div class="card"><div class="card-body text-center py-5">
+    <i class="bi bi-journal-text fs-1" style="color: var(--at-vino)"></i>
+    <p class="mt-2">Primero enrola un servidor para documentar sus bases de datos.</p>
+    <a class="btn btn-atalaya" href="{{ url_for('servidores.nuevo') }}">Enrolar servidor</a>
+</div></div>
+{% else %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% include "_selector_servidor.html" %}
+    {% if bases %}
+    <form method="get" class="d-flex align-items-center gap-2">
+        <input type="hidden" name="servidor" value="{{ srv.id_servidor }}">
+        <label class="small text-muted" for="bd">Base de datos</label>
+        <select class="form-select form-select-sm" id="bd" name="bd" onchange="this.form.submit()">
+            {% for b in bases %}<option value="{{ b }}" {% if b == bd %}selected{% endif %}>{{ b }}</option>{% endfor %}
+        </select>
+    </form>
+    {% endif %}
+    {% if doc %}
+    <div class="ms-auto d-flex gap-2">
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('documentacion.descargar', id_servidor=srv.id_servidor, bd=bd) }}"><i class="bi bi-markdown"></i> Descargar .md</a>
+        <button class="btn btn-sm btn-outline-secondary" onclick="window.print()"><i class="bi bi-printer"></i> Imprimir / PDF</button>
+    </div>
+    {% endif %}
+</div>
+
+{% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-triangle"></i> {{ error }}</div>{% endif %}
+
+{% if doc %}
+<div class="row g-3 mb-3">
+    {% for etiqueta, valor, color in [
+        ('Tablas', doc.tablas|length, '#75151D'),
+        ('Columnas', doc.total_columnas, '#9E5151'),
+        ('Columnas documentadas', (doc.documentadas * 100 // doc.total_columnas if doc.total_columnas else 0) ~ ' %', '#3E8E5E'),
+        ('Vistas, procedimientos y funciones', doc.objetos.values()|map('length')|sum, '#26080A')] %}
+    <div class="col-md-3"><div class="card at-kpi h-100" style="--kpi-color: {{ color }}"><div class="card-body">
+        <div class="etiqueta">{{ etiqueta }}</div><div class="valor">{{ valor }}</div>
+    </div></div></div>
+    {% endfor %}
+</div>
+
+<div class="row g-3">
+    <div class="col-xl-2 d-print-none">
+        <div class="card position-sticky" style="top: 1rem"><div class="card-header">Contenido</div>
+            <div class="list-group list-group-flush small" style="max-height: 70vh; overflow:auto">
+                <a class="list-group-item list-group-item-action" href="#diagrama">Diagrama E-R</a>
+                {% for t in doc.tablas %}<a class="list-group-item list-group-item-action mono" href="#t-{{ t.esquema }}-{{ t.nombre }}">{{ t.completo }}</a>{% endfor %}
+                {% for grupo in doc.objetos %}<a class="list-group-item list-group-item-action" href="#g-{{ loop.index }}">{{ grupo }}</a>{% endfor %}
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-10">
+        <div class="card mb-3" id="diagrama"><div class="card-header">Diagrama entidad-relación (generado de las llaves foráneas)</div>
+            <div class="card-body" style="overflow:auto"><pre class="mermaid">{{ diagrama }}</pre>
+                {% if not doc.tablas|selectattr('llaves')|list %}<p class="small text-muted mb-0">Esta base no tiene llaves foráneas: las tablas aparecen sin relaciones.</p>{% endif %}</div></div>
+
+        {% for t in doc.tablas %}
+        <div class="card mb-3" id="t-{{ t.esquema }}-{{ t.nombre }}">
+            <div class="card-header d-flex align-items-center gap-2"><span class="mono" style="text-transform:none;letter-spacing:0">{{ t.completo }}</span>
+                <span class="badge bg-secondary">{{ '{:,}'.format(t.filas or 0) }} filas</span>
+                {% if session.rol == 'Administrador' %}<button class="btn btn-sm btn-outline-secondary ms-auto py-0 d-print-none" data-bs-toggle="modal" data-bs-target="#modalDesc"
+                    data-esquema="{{ t.esquema }}" data-tabla="{{ t.nombre }}" data-columna="" data-texto="{{ t.descripcion or '' }}"><i class="bi bi-pencil"></i> Descripción</button>{% endif %}</div>
+            {% if t.descripcion %}<div class="card-body pb-0 small">{{ t.descripcion }}</div>{% endif %}
+            <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead><tr><th>Columna</th><th>Tipo</th><th>Nulo</th><th>Llave</th><th>Por omisión</th><th>Descripción</th></tr></thead>
+                <tbody>{% for c in t.columnas %}
+                <tr><td class="mono small fw-semibold">{{ c.nombre }}</td><td class="mono small">{{ c.tipo_legible }}</td>
+                    <td class="small">{{ 'Sí' if c.nulo else 'No' }}</td>
+                    <td class="small">{% if c.pk %}<span class="badge text-bg-primary">PK</span>{% endif %}{% if c.fk %}<span class="badge text-bg-warning" title="{{ c.fk }}">FK → {{ c.fk }}</span>{% endif %}{% if c.identidad %} <span class="badge bg-secondary">identidad</span>{% endif %}</td>
+                    <td class="mono small">{{ c.por_omision or '' }}</td>
+                    <td class="small">{{ c.descripcion or '' }}
+                        {% if session.rol == 'Administrador' %}<button class="btn btn-link btn-sm p-0 d-print-none" data-bs-toggle="modal" data-bs-target="#modalDesc"
+                            data-esquema="{{ t.esquema }}" data-tabla="{{ t.nombre }}" data-columna="{{ c.nombre }}" data-texto="{{ c.descripcion or '' }}"><i class="bi bi-pencil"></i></button>{% endif %}</td></tr>
+                {% endfor %}</tbody>
+            </table>
+            </div>
+            {% if t.indices %}<div class="card-body border-top small">
+                <strong>Índices:</strong> {% for i in t.indices %}<span class="mono">{{ i.nombre }}</span> ({{ i.tipo|lower }}{{ ', único' if i.unico }}: {{ i.columnas }}){{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+        </div>
+        {% endfor %}
+
+        {% for grupo, lista in doc.objetos.items() %}
+        <div class="card mb-3" id="g-{{ loop.index }}"><div class="card-header">{{ grupo }}</div>
+            <div class="list-group list-group-flush">
+            {% for o in lista %}
+                <div class="list-group-item">
+                    <div class="d-flex align-items-center"><span class="mono fw-semibold">{{ o.esquema }}.{{ o.nombre }}</span>
+                        <span class="small text-muted ms-auto">modificado {{ o.modificada.strftime('%d/%m/%Y') }}</span></div>
+                    {% if o.descripcion %}<div class="small">{{ o.descripcion }}</div>{% endif %}
+                    <details class="mt-1"><summary class="small">Ver código</summary>
+                        <pre class="mono small bg-light p-2 rounded mt-1 mb-0" style="white-space: pre-wrap">{{ o.codigo }}</pre></details>
+                </div>
+            {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="modal fade" id="modalDesc" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+    <form method="post" action="{{ url_for('documentacion.descripcion', id_servidor=srv.id_servidor) }}">
+        <input type="hidden" name="bd" value="{{ bd }}"><input type="hidden" name="esquema" id="dEsquema">
+        <input type="hidden" name="tabla" id="dTabla"><input type="hidden" name="columna" id="dColumna">
+        <div class="modal-header"><h5 class="modal-title mono" id="dTitulo"></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+            <textarea class="form-control" name="texto" id="dTexto" rows="3" maxlength="1000" placeholder="Para qué sirve…"></textarea>
+            <div class="form-text">Se guarda en la base como propiedad extendida MS_Description (también la muestra SSMS). Déjalo vacío para borrarla.</div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-atalaya">Guardar</button></div>
+    </form>
+</div></div></div>
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if doc %}
+<script>
+document.getElementById('modalDesc')?.addEventListener('show.bs.modal', e => {
+    const b = e.relatedTarget;
+    for (const [id, campo] of [['dEsquema', 'esquema'], ['dTabla', 'tabla'], ['dColumna', 'columna'], ['dTexto', 'texto']])
+        document.getElementById(id).value = b.dataset[campo];
+    document.getElementById('dTitulo').textContent = b.dataset.esquema + '.' + b.dataset.tabla + (b.dataset.columna ? '.' + b.dataset.columna : '');
+});
+</script>
+<script type="module">
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+mermaid.initialize({ startOnLoad: true, theme: 'base',
+    themeVariables: { primaryColor: '#F7EEEC', primaryBorderColor: '#75151D', lineColor: '#9E5151', fontFamily: 'Inter, sans-serif' } });
+</script>
+{% endif %}
+{% endblock %}
