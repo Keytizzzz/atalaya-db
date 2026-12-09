@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block titulo %}Consultas optimizadas{% endblock %}
+{% block contenido %}
+
+{% if not servidores %}
+<div class="card"><div class="card-body text-center py-5">
+    <i class="bi bi-lightning-charge fs-1" style="color: var(--at-vino)"></i>
+    <p class="mt-2">Primero enrola un servidor para analizar sus consultas.</p>
+    <a class="btn btn-atalaya" href="{{ url_for('servidores.nuevo') }}">Enrolar servidor</a>
+</div></div>
+{% else %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% include "_selector_servidor.html" %}
+    <span class="small text-muted">
+        {% if ultimo and ultimo.fecha %}Último análisis: <span class="mono">{{ ultimo.fecha.strftime('%d/%m/%Y %H:%M') }}</span>
+        {% else %}Este servidor aún no se ha analizado.{% endif %}
+    </span>
+    <div class="ms-auto d-flex gap-2">
+        <form method="post" action="{{ url_for('consultas.carga_demo', id_servidor=srv.id_servidor) }}">
+            <button class="btn btn-sm btn-outline-secondary" title="Ejecuta en TiendaDemo consultas mal escritas para tener datos en la caché de planes">
+                <i class="bi bi-play-circle"></i> Generar carga de ejemplo</button>
+        </form>
+        <form method="post" action="{{ url_for('consultas.analizar', id_servidor=srv.id_servidor) }}">
+            <button class="btn btn-sm btn-atalaya" onclick="this.innerHTML='Analizando…'"><i class="bi bi-search"></i> Analizar ahora</button>
+        </form>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    {% for etiqueta, valor, color in [
+        ('Objetos con hallazgos', resumen.analizados, '#75151D'),
+        ('Mejora promedio estimada', resumen.mejora_promedio ~ ' %', '#9E5151'),
+        ('Con índice faltante', resumen.con_indice, '#26080A'),
+        ('Mejora de 40 % o más', resumen.criticos, '#B3261E')] %}
+    <div class="col-md-3"><div class="card at-kpi h-100" style="--kpi-color: {{ color }}"><div class="card-body">
+        <div class="etiqueta">{{ etiqueta }}</div><div class="valor">{{ valor }}</div>
+    </div></div></div>
+    {% endfor %}
+</div>
+
+<div class="row g-3">
+    <div class="col-xl-9">
+        <div class="card">
+            <div class="card-header d-flex flex-wrap align-items-center gap-2">
+                Procedimientos y consultas analizados
+                <form method="get" class="ms-auto d-flex gap-2">
+                    <input type="hidden" name="servidor" value="{{ srv.id_servidor }}">
+                    <select class="form-select form-select-sm" name="bd" onchange="this.form.submit()">
+                        <option value="">Todas las bases</option>
+                        {% for b in bases %}<option value="{{ b }}" {% if b == filtro_bd %}selected{% endif %}>{{ b }}</option>{% endfor %}
+                    </select>
+                    <select class="form-select form-select-sm" name="minimo" onchange="this.form.submit()">
+                        {% for v in [0, 10, 20, 40] %}<option value="{{ v }}" {% if v == minimo %}selected{% endif %}>Mejora ≥ {{ v }} %</option>{% endfor %}
+                    </select>
+                </form>
+            </div>
+            <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead><tr>
+                    <th>ID</th><th>Objeto</th><th>Base de datos</th><th>Problemas detectados</th>
+                    <th style="width: 170px">Mejora estimada</th><th class="text-end">Ejecuciones</th><th>Fecha del análisis</th>
+                </tr></thead>
+                <tbody>
+                {% for f in filas %}
+                <tr>
+                    <td class="mono small"><a href="{{ url_for('consultas.detalle', id_analisis=f.id_analisis) }}">#{{ f.id_analisis }}</a></td>
+                    <td><a class="fw-semibold" href="{{ url_for('consultas.detalle', id_analisis=f.id_analisis) }}">{{ f.objeto }}</a>
+                        <div class="small text-muted">{{ (f.tipo_objeto or 'Consulta').replace('_', ' ').title() }}</div></td>
+                    <td class="mono small">{{ f.base_datos }}</td>
+                    <td>{% for c in f.codigos %}<span class="badge bg-secondary me-1 mb-1" title="{{ reglas[c].explicacion }}">{{ reglas[c].titulo }}</span>{% endfor %}</td>
+                    <td>{% set m = f.mejora_estimada or 0 %}
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="at-barra flex-grow-1"><span style="width: {{ m }}%; background: {{ 'var(--at-rojo)' if m >= 40 else ('var(--at-ambar)' if m >= 20 else 'var(--at-verde)') }}"></span></div>
+                            <span class="mono small">{{ m }}%</span></div></td>
+                    <td class="text-end mono small">{{ '{:,}'.format(f.ejecuciones or 0) }}</td>
+                    <td class="mono small">{{ f.fecha_analisis.strftime('%d/%m/%Y %H:%M') }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">
+                    Sin resultados. Pulsa <strong>Analizar ahora</strong>; si la caché de planes está vacía, primero usa <strong>Generar carga de ejemplo</strong>.
+                </td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3">
+        <div class="card">
+            <div class="card-header">Reglas heurísticas</div>
+            <ul class="list-group list-group-flush small">
+                {% for codigo, r in reglas.items() %}
+                <li class="list-group-item d-flex justify-content-between align-items-start" title="{{ r.explicacion }}">
+                    <span>{{ r.titulo }}<br><span class="text-muted">peso: {{ 'impacto del motor' if codigo == 'INDICE_FALTANTE' else r.peso ~ ' %' }}</span></span>
+                    <span class="badge {{ 'text-bg-danger' if conteo_reglas[codigo] else 'bg-secondary' }}">{{ conteo_reglas[codigo] }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            <div class="card-body border-top small text-muted">
+                Mejora estimada = 1 − Π(1 − peso) de los problemas encontrados, con un máximo de 90 %.
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
