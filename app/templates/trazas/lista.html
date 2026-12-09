@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block titulo %}Análisis de trazas{% endblock %}
+{% block contenido %}
+
+{% if not servidores %}
+<div class="card"><div class="card-body text-center py-5">
+    <i class="bi bi-activity fs-1" style="color: var(--at-vino)"></i>
+    <p class="mt-2">Primero enrola un servidor para capturar sus trazas.</p>
+    <a class="btn btn-atalaya" href="{{ url_for('servidores.nuevo') }}">Enrolar servidor</a>
+</div></div>
+{% else %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% include "_selector_servidor.html" %}
+    {% if estado %}
+        {% if estado.activa %}<span class="at-chip"><span class="led"></span>Sesión AtalayaTrazas capturando</span>
+        {% elif estado.existe %}<span class="badge text-bg-warning">Sesión detenida</span>
+        {% else %}<span class="badge bg-secondary">Sin sesión de trazas</span>{% endif %}
+    {% endif %}
+    {% if session.rol == 'Administrador' and estado %}
+    <form method="post" action="{{ url_for('trazas.sesion', id_servidor=srv.id_servidor) }}" class="ms-auto d-flex gap-2">
+        {% if estado.activa %}
+            <button class="btn btn-sm btn-outline-secondary" name="accion" value="demo" title="Ejecuta consultas, un ALTER VIEW y un error en TiendaDemo"><i class="bi bi-play-circle"></i> Generar actividad de ejemplo</button>
+            <button class="btn btn-sm btn-outline-secondary" name="accion" value="detener"><i class="bi bi-stop-circle"></i> Detener</button>
+        {% else %}
+            <button class="btn btn-sm btn-atalaya" name="accion" value="crear"><i class="bi bi-record-circle"></i> {{ 'Iniciar' if estado.existe else 'Crear e iniciar' }} sesión de trazas</button>
+        {% endif %}
+        {% if estado.existe %}
+            <button class="btn btn-sm btn-outline-danger" name="accion" value="eliminar" onclick="return confirm('¿Eliminar la sesión de Extended Events del servidor?')"><i class="bi bi-trash"></i></button>
+        {% endif %}
+    </form>
+    {% endif %}
+</div>
+
+{% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-triangle"></i> {{ error }}</div>{% endif %}
+{% if estado and not estado.existe %}
+<div class="alert alert-secondary small"><i class="bi bi-info-circle"></i>
+    Para capturar trazas, Atalaya DB crea en el servidor una sesión de <strong>Extended Events</strong> que registra lotes de T-SQL,
+    llamadas a procedimientos, errores y cambios de esquema (CREATE/ALTER/DROP) de las bases de usuario. Los eventos se importan cada vez que abres esta página.</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-8">
+        <div class="card h-100">
+            <div class="card-header">Objetos más involucrados</div>
+            <table class="table align-middle mb-0">
+                <thead><tr><th>Objeto</th><th class="text-end">Eventos</th><th class="text-end">Duración total</th><th class="text-end">Logins distintos</th><th>Último evento</th></tr></thead>
+                <tbody>{% for o in por_objeto %}
+                <tr><td><a class="mono small" href="{{ url_for('trazas.principal', servidor=srv.id_servidor, objeto=o.objeto, horas=f.horas) }}">{{ o.objeto }}</a></td>
+                    <td class="text-end mono">{{ o.eventos }}</td><td class="text-end mono small">{{ '{:,}'.format(o.duracion_ms or 0) }} ms</td>
+                    <td class="text-end mono">{{ o.logins }}</td><td class="mono small">{{ o.ultimo.strftime('%d/%m %H:%M:%S') }}</td></tr>
+                {% else %}<tr><td colspan="5" class="text-center text-muted py-3">Sin eventos correlacionados con objetos.</td></tr>{% endfor %}</tbody>
+            </table>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-header">Eventos por tipo</div>
+            <div class="card-body"><canvas id="graficaEventos" height="190"></canvas></div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <form method="get" class="row g-2 align-items-end" style="text-transform:none;letter-spacing:0">
+            <input type="hidden" name="servidor" value="{{ srv.id_servidor }}">
+            <div class="col-md-2"><label class="form-label small mb-0">Evento</label>
+                <select class="form-select form-select-sm" name="evento"><option value="">Todos</option>
+                    {% for clave, (nombre, color) in eventos.items() %}<option value="{{ clave }}" {% if f.evento == clave %}selected{% endif %}>{{ nombre }}</option>{% endfor %}
+                </select></div>
+            <div class="col-md-2"><label class="form-label small mb-0">Base de datos</label>
+                <select class="form-select form-select-sm" name="bd"><option value="">Todas</option>
+                    {% for b in bases %}<option value="{{ b }}" {% if f.bd == b %}selected{% endif %}>{{ b }}</option>{% endfor %}
+                </select></div>
+            <div class="col-md-2"><label class="form-label small mb-0">Objeto</label>
+                <input class="form-control form-control-sm" name="objeto" value="{{ f.objeto }}" placeholder="ventas"></div>
+            <div class="col-md-2"><label class="form-label small mb-0">Login</label>
+                <input class="form-control form-control-sm" name="login" value="{{ f.login }}" placeholder="sa"></div>
+            <div class="col-md-2"><label class="form-label small mb-0">Texto SQL</label>
+                <input class="form-control form-control-sm" name="q" value="{{ f.q }}" placeholder="UPDATE"></div>
+            <div class="col-md-1"><label class="form-label small mb-0">Periodo</label>
+                <select class="form-select form-select-sm" name="horas">
+                    {% for h, t in [(1, '1 h'), (24, '24 h'), (168, '7 días'), (720, '30 días')] %}<option value="{{ h }}" {% if f.horas == h|string %}selected{% endif %}>{{ t }}</option>{% endfor %}
+                </select></div>
+            <div class="col-md-1 d-flex gap-1"><button class="btn btn-sm btn-atalaya w-100"><i class="bi bi-funnel"></i></button>
+                <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('trazas.principal', servidor=srv.id_servidor) }}"><i class="bi bi-x"></i></a></div>
+        </form>
+    </div>
+    <div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead><tr><th>Fecha y hora</th><th>Evento</th><th>Base de datos</th><th>Objeto(s)</th><th>Login</th><th class="text-end">Duración</th><th>Texto</th></tr></thead>
+        <tbody>
+        {% for t in trazas %}
+        {% set nombre, color = eventos.get(t.evento, (t.evento, 'secondary')) %}
+        <tr>
+            <td class="mono small text-nowrap">{{ t.fecha_evento.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+            <td><span class="badge text-bg-{{ color }}">{{ nombre }}</span></td>
+            <td class="mono small">{{ t.base_datos or '—' }}</td>
+            <td class="mono small">{{ t.objeto or '—' }}</td>
+            <td class="small">{{ t.login or '—' }}{% if t.aplicacion %}<div class="text-muted" style="font-size:.72rem">{{ t.aplicacion[:40] }}</div>{% endif %}</td>
+            <td class="text-end mono small">{{ (t.duracion_ms ~ ' ms') if t.duracion_ms is not none else '—' }}</td>
+            <td class="mono small" style="max-width: 420px">
+                <span class="d-inline-block text-truncate" style="max-width: 380px; vertical-align: middle">{{ t.texto_sql }}</span>
+                {% if t.texto_sql and t.texto_sql|length > 60 %}<button class="btn btn-link btn-sm p-0" data-bs-toggle="modal" data-bs-target="#texto{{ t.id_traza }}">ver</button>{% endif %}
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-4">No hay trazas en este periodo.
+            {% if estado and estado.activa %}Usa «Generar actividad de ejemplo» o trabaja con la base de datos y vuelve a abrir esta página.{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+{% for t in trazas if t.texto_sql and t.texto_sql|length > 60 %}
+<div class="modal fade" id="texto{{ t.id_traza }}" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title">Traza #{{ t.id_traza }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body"><pre class="mono small mb-0" style="white-space: pre-wrap">{{ t.texto_sql }}</pre></div>
+</div></div></div>
+{% endfor %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if por_evento %}
+<script>
+const datosEventos = {{ por_evento | tojson }};
+const nombres = {{ eventos | tojson }};
+new Chart(document.getElementById('graficaEventos'), {
+    type: 'doughnut',
+    data: { labels: datosEventos.map(e => (nombres[e.evento] || [e.evento])[0]),
+            datasets: [{ data: datosEventos.map(e => e.n),
+                         backgroundColor: [PALETA.vino, PALETA.rosa, PALETA.palido, PALETA.cacao, '#C58B1F', '#3E8E5E'] }] },
+    options: { plugins: { legend: { position: 'bottom' } }, cutout: '60%' }
+});
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block titulo %}Advertencias y predicciones{% endblock %}
+{% block contenido %}
+
+{% if not resultados %}
+<div class="card"><div class="card-body text-center py-5">
+    <i class="bi bi-graph-up-arrow fs-1" style="color: var(--at-vino)"></i>
+    <p class="mt-2">Primero enrola un servidor: las predicciones usan el histórico que guarda el recolector.</p>
+</div></div>
+{% else %}
+
+<div class="card mb-3">
+    <div class="card-header">Advertencias por servidor <span class="badge {{ 'text-bg-danger' if total_adv else 'text-bg-success' }} ms-1">{{ total_adv }}</span></div>
+    <div class="table-responsive">
+    <table class="table align-middle">
+        <thead><tr><th>Servidor</th><th>Disco: días para llenarse</th><th>Errores: próxima semana</th><th>CPU en 24 h</th><th>Advertencias</th></tr></thead>
+        <tbody>
+        {% for r in resultados %}
+        <tr {% if detalle and r.srv.id_servidor == detalle.srv.id_servidor %}style="background: var(--at-rubor)"{% endif %}>
+            <td><a class="fw-semibold" href="{{ url_for('predicciones.principal', servidor=r.srv.id_servidor) }}">{{ r.srv.alias }}</a></td>
+            <td>{% if r.disco %}<span class="at-luz {{ r.disco.color }}"></span>
+                    <span class="mono small">{{ ('{:,.0f}'.format(r.disco.dias_para_llenar) ~ ' días') if r.disco.dias_para_llenar else 'sin crecimiento' }}</span>
+                {% else %}<span class="text-muted small">sin datos suficientes</span>{% endif %}</td>
+            <td>{% if r.errores %}<span class="at-luz {{ r.errores.color }}"></span>
+                    <span class="mono small">{{ r.errores.proxima_semana }} (última: {{ r.errores.ultima_semana }})</span>
+                {% else %}<span class="text-muted small">sin datos</span>{% endif %}</td>
+            <td>{% if r.cpu %}<span class="at-luz {{ r.cpu.color }}"></span> <span class="mono small">{{ r.cpu.en_24h }} %</span>
+                {% else %}<span class="text-muted small">sin datos</span>{% endif %}</td>
+            <td>{% for color, icono, texto in r.advertencias %}<div class="small text-{{ color }}"><i class="bi {{ icono }}"></i> {{ texto }}</div>
+                {% else %}<span class="small text-success"><i class="bi bi-check-circle"></i> Sin advertencias</span>{% endfor %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+
+{% if detalle %}
+<h2 class="h4 mb-3">{{ detalle.srv.alias }}</h2>
+<div class="row g-3">
+    <div class="col-lg-6"><div class="card h-100">
+        <div class="card-header">Espacio usado (datos + log) · últimos 30 días</div>
+        <div class="card-body">
+            {% if detalle.historia %}<canvas id="graficaDisco" height="170"></canvas>{% else %}<p class="text-muted small mb-0">Sin muestras todavía.</p>{% endif %}
+            {% if detalle.disco %}<p class="small text-muted mt-2 mb-0">Crecimiento: <span class="mono">{{ detalle.disco.por_dia }} MB/día</span> ·
+                En 30 días: <span class="mono">{{ '{:,}'.format(detalle.disco.en_30) }} MB</span> · R² = {{ detalle.disco.r2 }}</p>{% endif %}
+        </div>
+    </div></div>
+    <div class="col-lg-6"><div class="card h-100">
+        <div class="card-header">Errores por día · últimos 14 días y tendencia</div>
+        <div class="card-body">
+            <canvas id="graficaErrores" height="170"></canvas>
+            {% if detalle.errores %}<p class="small text-muted mt-2 mb-0">Pendiente: <span class="mono">{{ detalle.errores.pendiente }}</span> errores/día ·
+                Próxima semana: <span class="mono">{{ detalle.errores.proxima_semana }}</span></p>{% endif %}
+        </div>
+    </div></div>
+</div>
+<div class="card mt-3"><div class="card-body small text-muted">
+    <strong>Cómo se calcula:</strong> regresión lineal por mínimos cuadrados (y = a + b·x). Disco: días para llenarse = espacio libre ÷ crecimiento diario
+    (rojo &lt; 7 días, amarillo &lt; 30). Errores: tendencia de los conteos diarios, proyectada 7 días (amarillo si crece, rojo si se duplica).
+    CPU: tendencia del promedio por hora, proyectada 24 h (amarillo &gt; 70 %, rojo &gt; 85 %).
+</div></div>
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if detalle %}
+<script>
+{% if detalle.historia %}
+const hist = {{ detalle.historia | tojson }};
+new Chart(document.getElementById('graficaDisco'), {
+    type: 'line',
+    data: { labels: hist.map(p => p.x), datasets: [{ label: 'MB usados', data: hist.map(p => p.y), borderColor: PALETA.vino,
+            backgroundColor: 'rgba(117,21,29,.12)', fill: true, pointRadius: 0, tension: .2 }] },
+    options: { plugins: { legend: { display: false } }, scales: { x: { ticks: { maxTicksLimit: 8 } } } }
+});
+{% endif %}
+const conteos = {{ detalle.conteos | tojson }};
+const etiquetas = {{ dias | tojson }};
+{% if detalle.errores %}
+const n = conteos.length, mx = (n - 1) / 2, my = conteos.reduce((a, b) => a + b, 0) / n;
+const b = {{ detalle.errores.pendiente }}, a = my - b * mx;
+{% endif %}
+new Chart(document.getElementById('graficaErrores'), {
+    data: { labels: etiquetas, datasets: [
+        { type: 'bar', label: 'Errores', data: conteos, backgroundColor: PALETA.palido },
+        {% if detalle.errores %}{ type: 'line', label: 'Tendencia', data: conteos.map((_, x) => Math.max(0, a + b * x)),
+          borderColor: PALETA.vino, borderDash: [6, 5], pointRadius: 0 }{% endif %}
+    ]},
+    options: { plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+});
+</script>
+{% endif %}
+{% endblock %}
