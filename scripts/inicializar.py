@@ -3,7 +3,8 @@
     python scripts/inicializar.py
 
 1. Espera a que los contenedores SQL1 y SQL2 estén listos.
-2. Crea la BD propia AtalayaMeta (scripts 01, 02 y 03) en SQL1.
+2. Crea la BD propia AtalayaMeta en SQL1 (todos los scripts database/0*.sql en orden;
+   cada módulo nuevo puede agregar su propio script 04_, 05_, ... sin tocar este archivo).
 3. Crea la BD de demostración TiendaDemo en SQL1 y SQL2.
 4. Crea el usuario administrador inicial (contraseña con bcrypt).
 """
@@ -74,8 +75,8 @@ def main():
     conexiones = {n: conectar(*hp) for n, hp in INSTANCIAS.items()}
 
     print("2) Creando la base de datos propia AtalayaMeta en SQL1...")
-    for nombre in ("01_crear_atalayameta.sql", "02_tablas.sql", "03_datos_iniciales.sql"):
-        ejecutar_script(conexiones["SQL1"], RAIZ / "database" / nombre)
+    for ruta in sorted((RAIZ / "database").glob("0*.sql")):
+        ejecutar_script(conexiones["SQL1"], ruta)
 
     print("3) Creando la base de datos de demostración TiendaDemo...")
     for nombre, conn in conexiones.items():
