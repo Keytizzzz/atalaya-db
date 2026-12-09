@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block titulo %}Configuración{% endblock %}
+{% block contenido %}
+
+{% if not servidores %}
+<div class="card"><div class="card-body text-center py-5">
+    <i class="bi bi-sliders fs-1" style="color: var(--at-vino)"></i>
+    <p class="mt-2">Primero enrola un servidor para revisar su configuración.</p>
+    <a class="btn btn-atalaya" href="{{ url_for('servidores.nuevo') }}">Enrolar servidor</a>
+</div></div>
+{% else %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% include "_selector_servidor.html" %}
+    {% if info %}<span class="small text-muted">{{ info.nucleos }} núcleos · {{ '{:,}'.format(info.memoria_total_mb) }} MB de memoria</span>{% endif %}
+    <form method="get" class="ms-auto d-flex gap-2">
+        <input type="hidden" name="servidor" value="{{ srv.id_servidor }}">
+        <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="Buscar opción">
+        <select class="form-select form-select-sm" name="vista" onchange="this.form.submit()">
+            <option value="recomendadas" {% if vista == 'recomendadas' %}selected{% endif %}>Con buena práctica</option>
+            <option value="todas" {% if vista == 'todas' %}selected{% endif %}>Todas las opciones</option>
+        </select>
+    </form>
+</div>
+
+{% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-triangle"></i> {{ error }}</div>{% endif %}
+
+<div class="row g-3 mb-3">
+    {% for etiqueta, valor, color in [
+        ('Opciones evaluadas', resumen.evaluadas, '#75151D'),
+        ('Cumplen la buena práctica', resumen.cumplen, '#3E8E5E'),
+        ('Por revisar', resumen.revisar, '#B3261E'),
+        ('Pendientes de reinicio', resumen.reinicio, '#C58B1F')] %}
+    <div class="col-md-3"><div class="card at-kpi h-100" style="--kpi-color: {{ color }}"><div class="card-body">
+        <div class="etiqueta">{{ etiqueta }}</div><div class="valor">{{ valor }}</div>
+    </div></div></div>
+    {% endfor %}
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead><tr><th>Opción</th><th>Categoría</th><th class="text-end">Configurado</th><th class="text-end">En uso</th>
+            <th class="text-end">Recomendado</th><th>Estado</th><th></th></tr></thead>
+        <tbody>
+        {% for f in filas %}
+        <tr>
+            <td><span class="mono small fw-semibold">{{ f.nombre }}</span>
+                <div class="small text-muted">{{ f.explicacion or f.descripcion }}</div></td>
+            <td class="small">{{ f.categoria or '—' }}</td>
+            <td class="text-end mono">{{ '{:,}'.format(f.valor) }}</td>
+            <td class="text-end mono">{{ '{:,}'.format(f.en_uso) }}
+                {% if f.pendiente_reinicio %}<div><span class="badge text-bg-warning">requiere reinicio</span></div>{% endif %}</td>
+            <td class="text-end mono">{{ '{:,}'.format(f.recomendado) if f.recomendado is not none else '—' }}</td>
+            <td>{% if f.cumple is none %}<span class="text-muted small">sin regla</span>
+                {% elif f.cumple %}<span class="badge text-bg-success">Cumple</span>
+                {% else %}<span class="badge text-bg-danger">Revisar</span>{% endif %}
+                {% if not f.dinamica %}<div class="small text-muted">estática</div>{% endif %}</td>
+            <td class="text-end">
+                {% if session.rol == 'Administrador' %}
+                <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalCambiar"
+                        data-nombre="{{ f.nombre }}" data-valor="{{ f.valor }}" data-recomendado="{{ f.recomendado if f.recomendado is not none else '' }}"
+                        data-minimo="{{ f.minimo }}" data-maximo="{{ f.maximo }}" data-dinamica="{{ 1 if f.dinamica else 0 }}">
+                    <i class="bi bi-pencil"></i></button>
+                {% endif %}
+            </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-4">Sin información.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <div class="card-body border-top small text-muted">
+        <strong>Configurado</strong>: valor guardado con sp_configure · <strong>En uso</strong>: valor que el motor aplica ahora.
+        Si son distintos, la opción es estática y espera un reinicio del servicio.
+    </div>
+</div>
+
+<div class="modal fade" id="modalCambiar" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+    <form method="post" action="{{ url_for('configuracion.cambiar', id_servidor=srv.id_servidor) }}"
+          onsubmit="return confirm('¿Aplicar el cambio con sp_configure y RECONFIGURE?')">
+        <input type="hidden" name="nombre" id="cfgNombre"><input type="hidden" name="vista" value="{{ vista }}">
+        <div class="modal-header"><h5 class="modal-title mono" id="cfgTitulo"></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+            <label class="form-label small fw-semibold" for="cfgValor">Nuevo valor</label>
+            <input class="form-control mono" type="number" name="valor" id="cfgValor" required>
+            <div class="form-text" id="cfgRango"></div>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="cfgUsarRec">Usar el valor recomendado</button>
+            <div class="alert alert-warning small mt-3 mb-0 d-none" id="cfgEstatica">Esta opción es estática: el cambio se aplicará cuando se reinicie SQL Server.</div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-atalaya">Aplicar</button></div>
+    </form>
+</div></div></div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('modalCambiar')?.addEventListener('show.bs.modal', e => {
+    const b = e.relatedTarget, rec = b.dataset.recomendado;
+    document.getElementById('cfgNombre').value = b.dataset.nombre;
+    document.getElementById('cfgTitulo').textContent = b.dataset.nombre;
+    const campo = document.getElementById('cfgValor');
+    campo.value = b.dataset.valor; campo.min = b.dataset.minimo; campo.max = b.dataset.maximo;
+    document.getElementById('cfgRango').textContent = `Rango permitido: ${b.dataset.minimo} a ${b.dataset.maximo}` + (rec ? ` · recomendado: ${rec}` : '');
+    const usar = document.getElementById('cfgUsarRec');
+    usar.classList.toggle('d-none', !rec);
+    usar.onclick = () => campo.value = rec;
+    document.getElementById('cfgEstatica').classList.toggle('d-none', b.dataset.dinamica === '1');
+});
+</script>
+{% endblock %}

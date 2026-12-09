@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block titulo %}Recomendaciones{% endblock %}
+{% block contenido %}
+
+{% if not servidores %}
+<div class="card"><div class="card-body text-center py-5">
+    <i class="bi bi-lightbulb fs-1" style="color: var(--at-vino)"></i>
+    <p class="mt-2">Primero enrola un servidor para revisar sus buenas prácticas.</p>
+    <a class="btn btn-atalaya" href="{{ url_for('servidores.nuevo') }}">Enrolar servidor</a>
+</div></div>
+{% else %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% include "_selector_servidor.html" %}
+    <div class="ms-auto btn-group btn-group-sm">
+        <a class="btn btn-outline-secondary {% if not severidad %}active{% endif %}" href="{{ url_for('recomendaciones.principal', servidor=srv.id_servidor) }}">Todas ({{ total }})</a>
+        {% for s, (color, orden) in [('alta', ('danger', 0)), ('media', ('warning', 1)), ('baja', ('info', 2))] %}
+        <a class="btn btn-outline-secondary {% if severidad == s %}active{% endif %}" href="{{ url_for('recomendaciones.principal', servidor=srv.id_servidor, severidad=s) }}">
+            <span class="at-luz {{ 'danger' if s == 'alta' else ('warning' if s == 'media' else 'secondary') }}"></span> {{ s|title }} ({{ resumen[s] }})</a>
+        {% endfor %}
+    </div>
+</div>
+
+{% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-triangle"></i> {{ error }}</div>{% endif %}
+
+{% if not lista and not error %}
+<div class="card"><div class="card-body text-center py-5">
+    <i class="bi bi-check2-circle fs-1 text-success"></i>
+    <p class="mt-2 mb-0">{{ srv.alias }} cumple todas las buenas prácticas revisadas.</p>
+</div></div>
+{% endif %}
+
+{% for r in lista %}
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="d-flex flex-wrap align-items-start gap-2">
+            <span class="badge text-bg-{{ r.color }} mt-1">{{ r.severidad|title }}</span>
+            <div class="flex-grow-1">
+                <div class="fw-semibold">{{ r.titulo }}
+                    <span class="mono small text-muted ms-1">{{ r.base_datos or 'Instancia ' ~ srv.alias }}</span></div>
+                <div class="small mt-1">{{ r.explicacion }}</div>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#script{{ loop.index }}">
+                    <i class="bi bi-code-slash"></i> Script</button>
+                {% if r.aplicable and session.rol == 'Administrador' %}
+                <form method="post" action="{{ url_for('recomendaciones.aplicar', id_servidor=srv.id_servidor) }}"
+                      onsubmit="return confirm('¿Ejecutar el script de corrección en {{ r.base_datos or srv.alias }}?')">
+                    <input type="hidden" name="codigo" value="{{ r.codigo }}"><input type="hidden" name="base_datos" value="{{ r.base_datos or '' }}">
+                    <button class="btn btn-sm btn-atalaya"><i class="bi bi-wrench"></i> Aplicar</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        <div class="collapse mt-3" id="script{{ loop.index }}">
+            <pre class="mono small bg-light p-2 rounded mb-1" style="white-space: pre-wrap">{{ r.script }}</pre>
+            <button class="btn btn-link btn-sm p-0" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent)">Copiar</button>
+        </div>
+    </div>
+</div>
+{% endfor %}
+<p class="small text-muted">Solo se aplican desde aquí los cambios seguros y reversibles. Los demás (respaldos, compatibilidad, tempdb, memoria)
+    muestran el script para revisarlo; los respaldos se hacen en el módulo <a href="{{ enlace_menu('respaldos') }}">Respaldos</a>.</p>
+{% endif %}
+{% endblock %}
