@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block titulo %}Restaurar respaldo{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('respaldos.principal', servidor=srv.id_servidor) }}"><i class="bi bi-arrow-left"></i> Volver</a>
+    <h2 class="h3 mb-0 ms-2">Restaurar · {{ srv.alias }}</h2>
+    <form method="get" class="ms-auto d-flex align-items-center gap-2">
+        <label class="small text-muted" for="bd">Base de datos</label>
+        <select class="form-select form-select-sm" id="bd" name="bd" onchange="this.form.submit()" style="min-width: 200px">
+            <option value="">Selecciona…</option>
+            {% for b in bases %}<option value="{{ b }}" {% if b == bd %}selected{% endif %}>{{ b }}</option>{% endfor %}
+        </select>
+    </form>
+</div>
+
+{% if not bd %}
+<div class="card"><div class="card-body text-center py-5 text-muted">
+    <i class="bi bi-arrow-counterclockwise fs-1" style="color: var(--at-vino)"></i>
+    <p class="mt-2 mb-0">Elige una base de datos para ver sus respaldos de los últimos 60 días.</p>
+</div></div>
+{% else %}
+<form method="post" onsubmit="return confirm('¿Iniciar la restauración? Si eliges sobrescribir, se cerrarán las conexiones a la base.')">
+<input type="hidden" name="bd" value="{{ bd }}">
+<div class="row g-3">
+    <div class="col-xl-8">
+        <div class="card">
+            <div class="card-header">1. Elige el punto al que quieres regresar</div>
+            <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead><tr><th></th><th>Fecha</th><th>Tipo</th><th class="text-end">Tamaño</th><th>Opciones</th><th>Archivo</th><th class="text-center">Cadena</th></tr></thead>
+                <tbody>
+                {% for r in respaldos %}
+                <tr class="{% if r.existe == false or r.cadena is none %}text-muted{% endif %}">
+                    <td><input class="form-check-input" type="radio" name="id_set" value="{{ r.backup_set_id }}" required
+                               {% if r.existe == false or r.cadena is none %}disabled{% endif %}></td>
+                    <td class="mono small">{{ r.fecha_fin.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+                    <td><span class="badge {{ {'D': 'text-bg-primary', 'I': 'text-bg-warning', 'L': 'bg-secondary'}.get(r.tipo, 'bg-secondary') }}">{{ r.tipo_texto }}</span></td>
+                    <td class="text-end mono small">{{ '%.1f'|format(r.comprimido_mb or r.tamano_mb or 0) }} MB</td>
+                    <td class="small">{% if r.is_copy_only %}copy only {% endif %}{% if r.cifrado %}<i class="bi bi-lock-fill" title="Cifrado {{ r.cifrado }}"></i>{% endif %}</td>
+                    <td class="mono small text-break" style="max-width: 320px">{{ r.archivo }}
+                        {% if r.existe == false %}<span class="badge text-bg-danger">archivo eliminado</span>{% endif %}</td>
+                    <td class="text-center small">{{ (r.cadena ~ ' archivo' ~ ('s' if r.cadena > 1 else '')) if r.cadena else 'incompleta' }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">No hay respaldos de {{ bd }} en los últimos 60 días.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            <div class="card-body border-top small text-muted">
+                Atalaya DB arma la cadena automáticamente: para un diferencial restaura primero su completo; para un log restaura el completo,
+                el diferencial más reciente y todos los logs consecutivos hasta el elegido (WITH NORECOVERY, y el último WITH RECOVERY).
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-4">
+        <div class="card">
+            <div class="card-header">2. Destino</div>
+            <div class="card-body">
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="modo" id="modoSobre" value="sobrescribir" checked>
+                    <label class="form-check-label" for="modoSobre">Sobrescribir <span class="mono">{{ bd }}</span>
+                        <span class="d-block small text-muted">Se usa WITH REPLACE y se cierran las conexiones activas.</span></label>
+                </div>
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="radio" name="modo" id="modoNueva" value="nueva">
+                    <label class="form-check-label" for="modoNueva">Restaurar como una base nueva
+                        <span class="d-block small text-muted">Los archivos se mueven a nombres nuevos (WITH MOVE).</span></label>
+                </div>
+                <input class="form-control mt-2" name="destino" id="destinoNuevo" value="{{ bd }}_restaurada" pattern="[A-Za-z][A-Za-z0-9_\-]{0,99}">
+                <button class="btn btn-atalaya w-100 mt-3"><i class="bi bi-arrow-counterclockwise"></i> Restaurar</button>
+            </div>
+        </div>
+    </div>
+</div>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const nueva = document.getElementById('modoNueva'), campo = document.getElementById('destinoNuevo');
+function revisar() { if (campo) campo.disabled = !nueva.checked; }
+document.querySelectorAll('input[name=modo]').forEach(e => e.addEventListener('change', revisar));
+if (nueva) revisar();
+</script>
+{% endblock %}

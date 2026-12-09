@@ -3,7 +3,7 @@ __pycache__/
 *.pyc
 venv/
 .venv/
-respaldos/
+/respaldos/
 *.bak
 *.trn
 .vscode/
