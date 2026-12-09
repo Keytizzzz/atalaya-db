@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block titulo %}Nuevo respaldo{% endblock %}
+{% block contenido %}
+<div class="d-flex align-items-center gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('respaldos.principal', servidor=srv.id_servidor) }}"><i class="bi bi-arrow-left"></i> Volver</a>
+    <h2 class="h3 mb-0 ms-2">Nuevo respaldo · {{ srv.alias }}</h2>
+</div>
+
+{% if errores.general %}<div class="alert alert-danger"><i class="bi bi-exclamation-triangle"></i> {{ errores.general }}</div>{% endif %}
+
+<form method="post" novalidate>
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="card mb-3"><div class="card-header">Qué respaldar</div><div class="card-body">
+            <label class="form-label small fw-semibold" for="base_datos">Base de datos <span class="text-danger">*</span></label>
+            <select class="form-select {% if errores.base_datos %}is-invalid{% endif %}" id="base_datos" name="base_datos">
+                <option value="">Selecciona…</option>
+                {% for b in bases %}
+                <option value="{{ b.nombre }}" data-modelo="{{ b.modelo }}" {% if b.nombre == datos.base_datos %}selected{% endif %}>
+                    {{ b.nombre }} · modelo {{ {'FULL': 'completo', 'SIMPLE': 'simple', 'BULK_LOGGED': 'registro masivo'}.get(b.modelo, b.modelo) }}</option>
+                {% endfor %}
+            </select>
+            {% if errores.base_datos %}<div class="invalid-feedback">{{ errores.base_datos }}</div>{% endif %}
+
+            <div class="small fw-semibold mt-3 mb-2">Tipo de respaldo <span class="text-danger">*</span></div>
+            <div class="row g-2">
+                {% for clave, t in tipos.items() %}
+                <div class="col-md-4">
+                    <input type="radio" class="btn-check" name="tipo" id="tipo{{ clave }}" value="{{ clave }}" {% if datos.tipo == clave %}checked{% endif %}>
+                    <label class="btn btn-outline-secondary w-100 text-start p-2" for="tipo{{ clave }}">
+                        <strong>{{ t.nombre }}</strong><br>
+                        <span class="small">{{ {'COMPLETO': 'Toda la base de datos', 'DIFERENCIAL': 'Solo lo que cambió desde el último completo',
+                                                 'LOG': 'El registro de transacciones'}[clave] }}</span></label>
+                </div>
+                {% endfor %}
+            </div>
+            {% if errores.tipo %}<div class="text-danger small mt-1">{{ errores.tipo }}</div>{% endif %}
+            <div class="form-text" id="avisoSimple"></div>
+        </div></div>
+
+        <div class="card"><div class="card-header">Destino</div><div class="card-body">
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="destino" id="destinoLocal" value="local" {% if datos.destino == 'local' %}checked{% endif %}>
+                <label class="form-check-label" for="destinoLocal">Almacenamiento local de la instancia
+                    <span class="mono small text-muted d-block">{{ rutas.respaldo }}</span></label>
+            </div>
+            <div class="form-check mt-2">
+                <input class="form-check-input" type="radio" name="destino" id="destinoRemoto" value="personalizado" {% if datos.destino == 'personalizado' %}checked{% endif %}>
+                <label class="form-check-label" for="destinoRemoto">Remoto o carpeta personalizada (carpeta compartida, volumen del host o ruta UNC)</label>
+            </div>
+            <input class="form-control mono mt-2 {% if errores.carpeta %}is-invalid{% endif %}" name="carpeta" id="carpeta" value="{{ datos.carpeta }}"
+                   placeholder="/var/opt/mssql/backup/  ·  \\servidor\respaldos\">
+            {% if errores.carpeta %}<div class="invalid-feedback">{{ errores.carpeta }}</div>{% endif %}
+            <div class="form-text">En los contenedores de Docker, <span class="mono">/var/opt/mssql/backup/</span> es la carpeta
+                <span class="mono">respaldos/sql1</span> (o <span class="mono">sql2</span>) del proyecto en tu computadora.</div>
+        </div></div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card mb-3"><div class="card-header">Opciones</div><div class="card-body">
+            {% for clave, titulo, ayuda in [
+                ('compresion', 'Compresión', 'Reduce el tamaño del archivo (COMPRESSION).'),
+                ('truncar_log', 'Truncar el log', 'Solo para respaldos de log: libera el espacio del log ya respaldado. Si se desmarca, el respaldo de log se hace COPY_ONLY.'),
+                ('copy_only', 'Solo copia (copy only)', 'Respaldo independiente que no altera la secuencia de diferenciales ni de logs.'),
+                ('cifrado', 'Cifrado AES-256', 'Cifra el archivo con el certificado AtalayaRespaldoCert del servidor (se crea la primera vez).')] %}
+            <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" role="switch" id="{{ clave }}" name="{{ clave }}" {% if datos[clave] %}checked{% endif %}>
+                <label class="form-check-label fw-semibold" for="{{ clave }}">{{ titulo }}</label>
+                <div class="form-text mt-0">{{ ayuda }}</div>
+            </div>
+            {% endfor %}
+        </div></div>
+        <div class="alert alert-secondary small"><i class="bi bi-info-circle"></i>
+            El respaldo se ejecuta en segundo plano. Podrás ver su avance en la pestaña <strong>Activas</strong>
+            y el resultado, con la ubicación del archivo, en <strong>Historial</strong>.</div>
+        <button class="btn btn-atalaya w-100" onclick="this.innerHTML='Iniciando…'"><i class="bi bi-cloud-arrow-up"></i> Iniciar respaldo</button>
+    </div>
+</div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Ayuda en pantalla: el log no aplica en modelo SIMPLE, el diferencial no admite copy only
+function revisar() {
+    const opcion = document.querySelector('#base_datos option:checked');
+    const tipo = document.querySelector('input[name=tipo]:checked')?.value;
+    const aviso = document.getElementById('avisoSimple');
+    aviso.textContent = '';
+    if (tipo === 'LOG' && opcion?.dataset.modelo === 'SIMPLE')
+        aviso.textContent = '⚠ Esta base está en modelo SIMPLE: no admite respaldos de log.';
+    document.getElementById('truncar_log').disabled = tipo !== 'LOG';
+    document.getElementById('copy_only').disabled = tipo === 'DIFERENCIAL';
+    document.getElementById('carpeta').disabled = !document.getElementById('destinoRemoto').checked;
+}
+document.querySelectorAll('#base_datos, input[name=tipo], input[name=destino]').forEach(e => e.addEventListener('change', revisar));
+revisar();
+</script>
+{% endblock %}

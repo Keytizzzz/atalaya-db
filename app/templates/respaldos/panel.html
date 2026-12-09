@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% block titulo %}Respaldo y recuperación{% endblock %}
+{% block contenido %}
+
+{% if not servidores %}
+<div class="card"><div class="card-body text-center py-5">
+    <i class="bi bi-cloud-arrow-up fs-1" style="color: var(--at-vino)"></i>
+    <p class="mt-2">Primero enrola un servidor para administrar sus respaldos.</p>
+    <a class="btn btn-atalaya" href="{{ url_for('servidores.nuevo') }}">Enrolar servidor</a>
+</div></div>
+{% else %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% include "_selector_servidor.html" %}
+    {% if session.rol == 'Administrador' %}
+    <div class="ms-auto d-flex gap-2">
+        <a class="btn btn-sm btn-atalaya" href="{{ url_for('respaldos.nuevo', id_servidor=srv.id_servidor) }}"><i class="bi bi-plus-lg"></i> Nuevo respaldo</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('respaldos.restaurar', id_servidor=srv.id_servidor) }}"><i class="bi bi-arrow-counterclockwise"></i> Restaurar</a>
+        <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalLimpieza"><i class="bi bi-trash3"></i> Limpieza</button>
+    </div>
+    {% endif %}
+</div>
+
+<ul class="nav nav-pills mb-3">
+    {% for clave, nombre in pestanas.items() %}
+    <li class="nav-item"><a class="nav-link {% if clave == pestana %}active{% endif %}"
+        href="{{ url_for('respaldos.principal', servidor=srv.id_servidor, pestana=clave) }}">{{ nombre }}</a></li>
+    {% endfor %}
+</ul>
+
+{% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-triangle"></i> {{ error }}</div>{% endif %}
+
+{# ============================ ACTIVAS ============================ #}
+{% if pestana == 'activas' %}
+<div class="card mb-3">
+    <div class="card-header d-flex align-items-center">Operaciones en curso en {{ srv.alias }}
+        <span class="ms-auto small text-muted" style="text-transform:none;letter-spacing:0"><span class="at-chip"><span class="led"></span>se actualiza cada 3 s</span></span></div>
+    <div class="table-responsive">
+    <table class="table align-middle">
+        <thead><tr><th>#</th><th>Operación</th><th>Base de datos</th><th>Solicitada por</th><th>Inicio</th><th style="width: 260px">Avance</th></tr></thead>
+        <tbody id="tablaActivas">
+        {% for o in en_proceso %}
+        <tr data-bd="{{ o.base_datos }}">
+            <td class="mono small">#{{ o.id_operacion }}</td>
+            <td>{{ o.operacion|title }}{% if o.tipo %} · {{ o.tipo|lower }}{% endif %}</td>
+            <td class="mono">{{ o.base_datos }}</td>
+            <td>{{ o.solicitante or '—' }}</td>
+            <td class="mono small">{{ o.fecha_solicitud.strftime('%d/%m %H:%M:%S') }}</td>
+            <td><div class="d-flex align-items-center gap-2">
+                <div class="at-barra flex-grow-1"><span class="barra-avance" style="width: 2%; background: var(--at-vino)"></span></div>
+                <span class="mono small texto-avance">…</span></div></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-muted py-4">No hay respaldos ni restauraciones en curso.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+{% if activas %}
+<div class="card">
+    <div class="card-header">Detectadas directamente en el motor (sys.dm_exec_requests)</div>
+    <table class="table align-middle">
+        <thead><tr><th>Sesión</th><th>Comando</th><th>Base de datos</th><th class="text-end">Avance</th><th class="text-end">Minutos restantes</th></tr></thead>
+        <tbody>{% for a in activas %}
+        <tr><td class="mono">{{ a.session_id }}</td><td>{{ a.comando }}</td><td class="mono">{{ a.base_datos }}</td>
+            <td class="text-end mono">{{ a.avance }} %</td><td class="text-end mono">{{ a.minutos_restantes }}</td></tr>
+        {% endfor %}</tbody>
+    </table>
+</div>
+{% endif %}
+{% endif %}
+
+{# ============================ HISTORIAL ============================ #}
+{% if pestana == 'historial' %}
+<div class="card">
+    <div class="card-header d-flex flex-wrap align-items-center gap-2">Bitácora de operaciones
+        <form method="get" class="ms-auto d-flex gap-2">
+            <input type="hidden" name="servidor" value="{{ srv.id_servidor }}"><input type="hidden" name="pestana" value="historial">
+            <select class="form-select form-select-sm" name="operacion" onchange="this.form.submit()">
+                <option value="">Todas las operaciones</option>
+                {% for v, t in [('RESPALDO', 'Respaldos'), ('RESTAURACION', 'Restauraciones'), ('LIMPIEZA', 'Limpiezas')] %}
+                <option value="{{ v }}" {% if filtros.operacion == v %}selected{% endif %}>{{ t }}</option>{% endfor %}
+            </select>
+            <select class="form-select form-select-sm" name="estado" onchange="this.form.submit()">
+                <option value="">Todos los estados</option>
+                {% for v, t in [('EXITOSO', 'Exitosos'), ('ERROR', 'Con error'), ('EN_PROCESO', 'En proceso')] %}
+                <option value="{{ v }}" {% if filtros.estado == v %}selected{% endif %}>{{ t }}</option>{% endfor %}
+            </select>
+            <select class="form-select form-select-sm" name="bd" onchange="this.form.submit()">
+                <option value="">Todas las bases</option>
+                {% for b in bases_historial %}<option value="{{ b }}" {% if filtros.bd == b %}selected{% endif %}>{{ b }}</option>{% endfor %}
+            </select>
+        </form>
+    </div>
+    <div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead><tr><th>#</th><th>Operación</th><th>Base de datos</th><th>Solicitada por</th><th>Fecha de procesamiento</th>
+            <th class="text-end">Duración</th><th class="text-end">Tamaño</th><th>Estado</th><th></th></tr></thead>
+        <tbody>
+        {% for o in historial %}
+        <tr>
+            <td class="mono small">#{{ o.id_operacion }}</td>
+            <td>{{ {'RESPALDO': 'Respaldo', 'RESTAURACION': 'Restauración', 'LIMPIEZA': 'Limpieza'}.get(o.operacion, o.operacion) }}
+                {% if o.tipo %}<span class="badge bg-secondary">{{ o.tipo|lower }}</span>{% endif %}</td>
+            <td class="mono">{{ o.base_datos }}</td>
+            <td>{{ o.solicitante or '—' }}</td>
+            <td class="mono small">{{ o.fecha_solicitud.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+            <td class="text-end mono small">{{ o.duracion_seg }} s</td>
+            <td class="text-end mono small">{{ '%.1f MB'|format(o.tamano_mb) if o.tamano_mb is not none else '—' }}</td>
+            <td>{% if o.estado == 'EXITOSO' %}<span class="badge text-bg-success">Exitoso</span>
+                {% elif o.estado == 'ERROR' %}<span class="badge text-bg-danger">Error</span>
+                {% else %}<span class="badge text-bg-warning">En proceso</span>{% endif %}</td>
+            <td><button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#detalle{{ o.id_operacion }}"><i class="bi bi-eye"></i></button></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="text-center text-muted py-4">Aún no hay operaciones registradas.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+{% for o in historial %}
+<div class="modal fade" id="detalle{{ o.id_operacion }}" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title">Operación #{{ o.id_operacion }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+        <dl class="at-ficha row mb-0">
+            <div class="col-md-6"><dt>Operación</dt><dd>{{ o.operacion }} {{ o.tipo or '' }}</dd></div>
+            <div class="col-md-6"><dt>Base de datos</dt><dd>{{ o.base_datos }}</dd></div>
+            <div class="col-md-6"><dt>Solicitada por</dt><dd>{{ o.solicitante or '—' }}</dd></div>
+            <div class="col-md-6"><dt>Solicitud / fin</dt><dd>{{ o.fecha_solicitud.strftime('%d/%m/%Y %H:%M:%S') }} → {{ o.fecha_fin.strftime('%H:%M:%S') if o.fecha_fin else '…' }}</dd></div>
+            <div class="col-md-6"><dt>Destino</dt><dd>{{ o.destino or '—' }}</dd></div>
+            <div class="col-md-6"><dt>Opciones</dt><dd>{{ o.opciones or '—' }}</dd></div>
+            <div class="col-12"><dt>Ubicación del archivo</dt><dd>{{ o.archivo or '—' }}</dd></div>
+        </dl>
+        {% if o.detalle %}<div class="small fw-semibold mt-2">Detalle</div><pre class="mono small bg-light p-2 rounded" style="white-space: pre-wrap">{{ o.detalle }}</pre>{% endif %}
+        {% if o.mensaje_error %}<div class="small fw-semibold mt-2 text-danger">Registro de errores</div><pre class="mono small p-2 rounded" style="white-space: pre-wrap; background: #fbebeb">{{ o.mensaje_error }}</pre>{% endif %}
+    </div>
+</div></div></div>
+{% endfor %}
+{% endif %}
+
+{# ============================ INSIGHT ============================ #}
+{% if pestana == 'insight' and insight %}
+<div class="row g-3 mb-3">
+    {% for etiqueta, valor, color in [
+        ('Respaldos (30 días)', insight.total, '#75151D'),
+        ('Tamaño respaldado', insight.tamano_gb ~ ' GB', '#26080A'),
+        ('Ahorro por compresión', insight.ahorro_pct ~ ' %', '#3E8E5E'),
+        ('Duración promedio', insight.duracion_prom ~ ' s', '#9E5151'),
+        ('Respaldos cifrados', insight.cifrados, '#9E5151'),
+        ('Operaciones fallidas (Atalaya)', resumen_atalaya.fallidas or 0, '#B3261E')] %}
+    <div class="col-md-4 col-xl-2"><div class="card at-kpi h-100" style="--kpi-color: {{ color }}"><div class="card-body">
+        <div class="etiqueta">{{ etiqueta }}</div><div class="valor" style="font-size: 1.8rem">{{ valor }}</div>
+    </div></div></div>
+    {% endfor %}
+</div>
+<div class="row g-3">
+    <div class="col-lg-8"><div class="card h-100">
+        <div class="card-header">Respaldos por día y por tipo</div>
+        <div class="card-body"><canvas id="graficaDias" height="120"></canvas></div>
+    </div></div>
+    <div class="col-lg-4"><div class="card h-100">
+        <div class="card-header">Último respaldo completo por base</div>
+        <table class="table table-sm align-middle mb-0">
+            <tbody>{% for u in ultimos %}
+            <tr><td><span class="at-luz {{ u.color }}"></span> <span class="mono small">{{ u.base_datos }}</span></td>
+                <td class="small text-muted">{{ u.modelo_recuperacion|lower }}</td>
+                <td class="text-end small mono">{{ (u.horas ~ ' h') if u.horas is not none else 'nunca' }}</td>
+                {% if session.rol == 'Administrador' %}<td class="text-end"><a class="btn btn-sm btn-outline-secondary py-0" title="Respaldar"
+                    href="{{ url_for('respaldos.nuevo', id_servidor=srv.id_servidor, bd=u.base_datos) }}"><i class="bi bi-cloud-arrow-up"></i></a></td>{% endif %}</tr>
+            {% else %}<tr><td class="text-muted small p-3">Sin bases de usuario.</td></tr>{% endfor %}</tbody>
+        </table>
+        <div class="card-body border-top small text-muted">Verde: menos de 24 h · Amarillo: menos de 7 días · Rojo: más de 7 días o nunca.</div>
+    </div></div>
+</div>
+{% endif %}
+
+<!-- Modal: limpieza -->
+<div class="modal fade" id="modalLimpieza" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+    <form method="post" action="{{ url_for('respaldos.limpieza', id_servidor=srv.id_servidor) }}"
+          onsubmit="return confirm('¿Eliminar los archivos de respaldo antiguos? Esta acción no se puede deshacer.')">
+        <div class="modal-header"><h5 class="modal-title">Limpieza de respaldos antiguos</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+            <label class="form-label small fw-semibold" for="dias">Eliminar respaldos con más de</label>
+            <div class="input-group mb-3"><input class="form-control" type="number" min="1" value="7" id="dias" name="dias" required><span class="input-group-text">días</span></div>
+            <label class="form-label small fw-semibold" for="bdLimpieza">Base de datos (opcional)</label>
+            <input class="form-control" id="bdLimpieza" name="bd" placeholder="Todas">
+            <p class="small text-muted mt-3 mb-0">Siempre se conserva el último respaldo completo de cada base y los diferenciales y logs posteriores,
+                para no romper la cadena de restauración. Cada archivo eliminado queda en la bitácora.</p>
+        </div>
+        <div class="modal-footer"><button class="btn btn-atalaya">Limpiar</button></div>
+    </form>
+</div></div></div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if srv and pestana == 'activas' %}
+<script>
+// Pregunta al servidor el avance cada 3 segundos; cuando ya no hay operaciones en proceso, recarga.
+const hayEnProceso = {{ 'true' if en_proceso else 'false' }};
+async function actualizar() {
+    try {
+        const r = await fetch('{{ url_for("respaldos.activas_json", id_servidor=srv.id_servidor) }}');
+        const d = await r.json();
+        if (hayEnProceso && d.en_proceso.length === 0) { location.reload(); return; }
+        document.querySelectorAll('#tablaActivas tr[data-bd]').forEach(fila => {
+            const a = d.activas.find(x => x.bd === fila.dataset.bd);
+            if (a) {
+                fila.querySelector('.barra-avance').style.width = Math.max(2, a.avance) + '%';
+                fila.querySelector('.texto-avance').textContent = a.avance.toFixed(1) + ' %';
+            }
+        });
+    } catch (e) { /* sin conexión: se reintenta */ }
+}
+if (hayEnProceso) setInterval(actualizar, 3000);
+</script>
+{% endif %}
+{% if insight %}
+<script>
+const dias = {{ insight.por_dia | tojson }};
+const etiquetas = Object.keys(dias);
+new Chart(document.getElementById('graficaDias'), {
+    type: 'bar',
+    data: { labels: etiquetas, datasets: [
+        { label: 'Completo', data: etiquetas.map(k => dias[k].COMPLETO), backgroundColor: PALETA.vino },
+        { label: 'Diferencial', data: etiquetas.map(k => dias[k].DIFERENCIAL), backgroundColor: PALETA.rosa },
+        { label: 'Log', data: etiquetas.map(k => dias[k].LOG), backgroundColor: PALETA.palido }
+    ]},
+    options: { plugins: { legend: { position: 'bottom' } },
+               scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } } }
+});
+</script>
+{% endif %}
+{% endblock %}
