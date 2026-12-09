@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block titulo %}Errores y alertas severas{% endblock %}
+{% block contenido %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <form method="get" class="d-flex align-items-center gap-2">
+        <label class="small text-muted" for="servidor">Instancia</label>
+        <select class="form-select form-select-sm" id="servidor" name="servidor" onchange="this.form.submit()" style="min-width: 220px">
+            <option value="0">Todas las instancias</option>
+            {% for s in servidores %}<option value="{{ s.id_servidor }}" {% if srv and s.id_servidor == srv.id_servidor %}selected{% endif %}>{{ s.alias }}</option>{% endfor %}
+        </select>
+    </form>
+    <div class="ms-auto d-flex gap-2">
+        <form method="post" action="{{ url_for('errores.sincronizar_todo') }}">
+            <input type="hidden" name="servidor" value="{{ srv.id_servidor if srv else 0 }}">
+            <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-repeat"></i> Sincronizar log</button>
+        </form>
+        {% if srv and session.rol == 'Administrador' %}
+        <form method="post" action="{{ url_for('errores.prueba', id_servidor=srv.id_servidor) }}" class="d-flex gap-1">
+            <select class="form-select form-select-sm" name="severidad" title="Severidad del error de prueba">
+                {% for s in [16, 17, 18] %}<option value="{{ s }}">Sev. {{ s }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-sm btn-atalaya text-nowrap"><i class="bi bi-bug"></i> Error de prueba</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+{% if aviso %}<div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> {{ aviso }}</div>{% endif %}
+
+<div class="row g-3 mb-3">
+    {% for etiqueta, valor, color in [
+        ('Errores (24 h)', resumen.total or 0, '#75151D'),
+        ('Severidad 17 o más (24 h)', resumen.severos or 0, '#B3261E'),
+        ('Inicios de sesión fallidos (24 h)', resumen.logins_fallidos or 0, '#C58B1F'),
+        ('Error más frecuente (7 días)', ('#' ~ frecuente.id_error ~ ' · ' ~ frecuente.n ~ ' veces') if frecuente else '—', '#26080A')] %}
+    <div class="col-md-3"><div class="card at-kpi h-100" style="--kpi-color: {{ color }}"><div class="card-body">
+        <div class="etiqueta">{{ etiqueta }}</div><div class="valor" style="font-size: 1.9rem">{{ valor }}</div>
+    </div></div></div>
+    {% endfor %}
+</div>
+
+<div class="card mb-3">
+    <div class="card-header">Errores por hora · últimas 24 horas</div>
+    <div class="card-body"><canvas id="graficaHoras" height="70"></canvas></div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <form method="get" class="row g-2 align-items-end" style="text-transform:none;letter-spacing:0">
+            <input type="hidden" name="servidor" value="{{ srv.id_servidor if srv else 0 }}">
+            <div class="col-md-3"><label class="form-label small mb-0" for="q">Buscar en el mensaje</label>
+                <input class="form-control form-control-sm" id="q" name="q" value="{{ f.q }}" placeholder="Login failed, deadlock…"></div>
+            <div class="col-md-2"><label class="form-label small mb-0" for="severidad">Severidad mínima</label>
+                <select class="form-select form-select-sm" id="severidad" name="severidad">
+                    <option value="">Todas</option>
+                    {% for minimo, nombre, color in niveles if minimo %}<option value="{{ minimo }}" {% if f.severidad == minimo|string %}selected{% endif %}>{{ minimo }}+ · {{ nombre }}</option>{% endfor %}
+                </select></div>
+            <div class="col-md-1"><label class="form-label small mb-0" for="id_error">Error</label>
+                <input class="form-control form-control-sm" id="id_error" name="id_error" value="{{ f.id_error }}" placeholder="18456"></div>
+            <div class="col-md-2"><label class="form-label small mb-0" for="origen">Origen</label>
+                <input class="form-control form-control-sm" id="origen" name="origen" value="{{ f.origen }}" placeholder="Logon, spid…"></div>
+            <div class="col-md-3"><label class="form-label small mb-0">Fechas</label>
+                <div class="d-flex gap-1"><input type="date" class="form-control form-control-sm" name="desde" value="{{ f.desde }}">
+                    <input type="date" class="form-control form-control-sm" name="hasta" value="{{ f.hasta }}"></div></div>
+            <div class="col-md-1 d-flex gap-1"><button class="btn btn-sm btn-atalaya w-100"><i class="bi bi-funnel"></i></button>
+                <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('errores.principal', servidor=srv.id_servidor if srv else 0) }}" title="Quitar filtros"><i class="bi bi-x"></i></a></div>
+        </form>
+    </div>
+    <div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead><tr><th>Fecha y hora</th>{% if not srv %}<th>Instancia</th>{% endif %}<th>Origen</th><th>Error</th><th>Severidad</th><th>Mensaje</th></tr></thead>
+        <tbody>
+        {% for e in eventos %}
+        <tr>
+            <td class="mono small text-nowrap">{{ e.fecha_evento.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+            {% if not srv %}<td>{{ e.alias }}</td>{% endif %}
+            <td class="mono small">{{ e.origen }}</td>
+            <td class="mono">{{ e.id_error }}</td>
+            <td><span class="badge text-bg-{{ e.color }}">{{ e.severidad }} · {{ e.nivel }}</span></td>
+            <td class="small" style="max-width: 640px">{{ e.mensaje }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-muted py-4">No hay errores con estos filtros.
+            {% if not srv %}Elige una instancia o pulsa «Sincronizar log».{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <div class="card-body border-top small text-muted">
+        Severidad 11-16: errores que puede corregir el usuario · 14: seguridad (p. ej. 18456, inicio de sesión fallido) ·
+        17-19: recursos o motor, requieren al DBA · 20-25: fatales. Los de severidad 17 o más también generan una notificación.
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const g = {{ grafica | tojson }};
+new Chart(document.getElementById('graficaHoras'), {
+    type: 'bar',
+    data: { labels: g.etiquetas, datasets: [
+        { label: 'Severidad 17 o más', data: g.severos, backgroundColor: PALETA.vino },
+        { label: 'Severidad menor a 17', data: g.otros, backgroundColor: PALETA.palido }
+    ]},
+    options: { plugins: { legend: { position: 'bottom' } },
+               scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } } }
+});
+</script>
+{% endblock %}
