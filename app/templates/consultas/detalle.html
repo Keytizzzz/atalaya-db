@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block titulo %}Análisis #{{ fila.id_analisis }}{% endblock %}
+{% block contenido %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('consultas.principal', servidor=fila.id_servidor) }}"><i class="bi bi-arrow-left"></i> Volver</a>
+    <h2 class="h3 mb-0 ms-2">{{ fila.objeto }}</h2>
+    <span class="badge bg-secondary">{{ fila.alias }} · {{ fila.base_datos }}</span>
+</div>
+
+<div class="row g-3 mb-3">
+    {% set m = fila.mejora_estimada or 0 %}
+    <div class="col-md-3"><div class="card at-kpi h-100" style="--kpi-color: {{ '#B3261E' if m >= 40 else ('#C58B1F' if m >= 20 else '#3E8E5E') }}"><div class="card-body">
+        <div class="etiqueta">Mejora estimada</div><div class="valor">{{ m }} %</div></div></div></div>
+    <div class="col-md-3"><div class="card at-kpi h-100"><div class="card-body">
+        <div class="etiqueta">Ejecuciones (caché)</div><div class="valor">{{ '{:,}'.format(fila.ejecuciones or 0) }}</div></div></div></div>
+    <div class="col-md-3"><div class="card at-kpi h-100" style="--kpi-color: #9E5151"><div class="card-body">
+        <div class="etiqueta">CPU acumulado</div><div class="valor">{{ '{:,}'.format(fila.cpu_ms or 0) }} <small class="fs-6">ms</small></div></div></div></div>
+    <div class="col-md-3"><div class="card at-kpi h-100" style="--kpi-color: #26080A"><div class="card-body">
+        <div class="etiqueta">Lecturas lógicas</div><div class="valor">{{ '{:,}'.format(fila.lecturas or 0) }}</div></div></div></div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="card mb-3">
+            <div class="card-header">Problemas y recomendaciones</div>
+            <ul class="list-group list-group-flush">
+            {% for c in codigos %}
+                {% set r = reglas[c] %}
+                <li class="list-group-item">
+                    <div class="fw-semibold"><i class="bi bi-exclamation-diamond" style="color: var(--at-vino)"></i> {{ r.titulo }}
+                        <span class="badge bg-secondary ms-1">{{ 'impacto del motor' if c == 'INDICE_FALTANTE' else r.peso ~ ' %' }}</span></div>
+                    <div class="small mt-1">{{ r.explicacion }}</div>
+                    <div class="small mt-1"><strong>Qué hacer:</strong> {{ r.solucion }}</div>
+                    {% if c == 'ESTADISTICAS_VIEJAS' and tablas_viejas %}
+                        <pre class="mono small bg-light p-2 mt-2 mb-0 rounded">{% for t in tablas_viejas %}UPDATE STATISTICS {{ fila.base_datos }}.{{ t }} WITH FULLSCAN;
+{% endfor %}</pre>
+                    {% endif %}
+                </li>
+            {% endfor %}
+            </ul>
+        </div>
+
+        {% if indices %}
+        <div class="card mb-3">
+            <div class="card-header">Índices sugeridos por el optimizador</div>
+            <div class="card-body">
+                {% for i in indices %}
+                <div class="mb-3">
+                    <div class="small mb-1">Tabla <span class="mono">{{ i.esquema }}.{{ i.tabla }}</span> ·
+                        impacto estimado <strong>{{ i.impacto }} %</strong></div>
+                    <pre class="mono small bg-light p-2 rounded mb-0">USE [{{ i.base_datos or fila.base_datos }}];
+{{ i.script }}</pre>
+                </div>
+                {% endfor %}
+                <p class="small text-muted mb-0">Atalaya DB no crea índices automáticamente: cada índice acelera lecturas pero hace más lentas las escrituras.
+                    Revisa el script y ejecútalo en SSMS o Azure Data Studio.</p>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card mb-3">
+            <div class="card-header">Datos del análisis</div>
+            <div class="card-body">
+                <dl class="at-ficha mb-0">
+                    <dt>Identificador</dt><dd>#{{ fila.id_analisis }}</dd>
+                    <dt>Tipo</dt><dd>{{ (fila.tipo_objeto or 'Consulta').replace('_', ' ').title() }}</dd>
+                    <dt>Fecha del análisis</dt><dd>{{ fila.fecha_analisis.strftime('%d/%m/%Y %H:%M:%S') }}</dd>
+                    <dt>Analizado por</dt><dd>{{ fila.analizado_por_nombre or '—' }}</dd>
+                </dl>
+            </div>
+        </div>
+        {% if historial|length > 1 %}
+        <div class="card mb-3">
+            <div class="card-header">Análisis anteriores de este objeto</div>
+            <table class="table table-sm mb-0">
+                <tbody>{% for h in historial %}
+                <tr {% if h.id_analisis == fila.id_analisis %}class="fw-semibold"{% endif %}>
+                    <td class="mono small"><a href="{{ url_for('consultas.detalle', id_analisis=h.id_analisis) }}">#{{ h.id_analisis }}</a></td>
+                    <td class="mono small">{{ h.fecha_analisis.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td class="text-end mono small">{{ h.mejora_estimada }} %</td></tr>
+                {% endfor %}</tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Texto analizado</div>
+    <pre class="mono small p-3 mb-0" style="white-space: pre-wrap; max-height: 420px; overflow: auto">{{ fila.texto_consulta }}</pre>
+</div>
+{% endblock %}
