@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block titulo %}Clasificación de datos{% endblock %}
+{% block contenido %}
+
+{% if not servidores %}
+<div class="card"><div class="card-body text-center py-5">
+    <i class="bi bi-shield-lock fs-1" style="color: var(--at-vino)"></i>
+    <p class="mt-2">Primero enrola un servidor para clasificar sus datos.</p>
+    <a class="btn btn-atalaya" href="{{ url_for('servidores.nuevo') }}">Enrolar servidor</a>
+</div></div>
+{% else %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% include "_selector_servidor.html" %}
+    {% if bases %}
+    <form method="get" class="d-flex align-items-center gap-2">
+        <input type="hidden" name="servidor" value="{{ srv.id_servidor }}">
+        <label class="small text-muted" for="bd">Base de datos</label>
+        <select class="form-select form-select-sm" id="bd" name="bd" onchange="this.form.submit()">
+            {% for b in bases %}<option value="{{ b }}" {% if b == bd %}selected{% endif %}>{{ b }}</option>{% endfor %}
+        </select>
+    </form>
+    <a class="btn btn-sm btn-atalaya ms-auto" href="{{ url_for('clasificacion.principal', servidor=srv.id_servidor, bd=bd, detectar=1) }}"
+       onclick="this.innerHTML='Analizando…'"><i class="bi bi-search"></i> Detectar columnas sensibles</a>
+    {% endif %}
+</div>
+
+{% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-triangle"></i> {{ error }}</div>{% endif %}
+
+{% if hallazgos is not none %}
+<div class="card mb-3">
+    <div class="card-header">Columnas detectadas en {{ bd }} (sin clasificar)</div>
+    {% if hallazgos %}
+    <form method="post" action="{{ url_for('clasificacion.aplicar', id_servidor=srv.id_servidor) }}">
+        <input type="hidden" name="bd" value="{{ bd }}">
+        <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead><tr><th><input class="form-check-input" type="checkbox" id="marcarTodas" checked></th><th>Columna</th><th>Ejemplo (enmascarado)</th>
+                <th>Confianza</th><th>Tipo de información</th><th>Etiqueta</th><th>Rango</th></tr></thead>
+            <tbody>{% for h in hallazgos %}{% set i = loop.index %}
+            <tr>
+                <td><input class="form-check-input fila" type="checkbox" name="seleccion" value="{{ i }}" checked>
+                    <input type="hidden" name="esquema_{{ i }}" value="{{ h.esquema }}"><input type="hidden" name="tabla_{{ i }}" value="{{ h.tabla }}">
+                    <input type="hidden" name="columna_{{ i }}" value="{{ h.columna }}"></td>
+                <td><span class="mono small">{{ h.esquema }}.{{ h.tabla }}.<strong>{{ h.columna }}</strong></span>
+                    <div class="small text-muted">{{ h.tipo_dato }}</div></td>
+                <td class="mono small">{{ h.ejemplo or '—' }}</td>
+                <td><span class="badge {{ {'Alta': 'text-bg-danger', 'Media': 'text-bg-warning', 'Baja': 'bg-secondary'}[h.confianza] }}">{{ h.confianza }}</span>
+                    <div class="small text-muted">{{ 'nombre' if h.por_nombre }}{{ ' + ' if h.por_nombre and h.coincidencia >= 0.6 }}{{ ('contenido ' ~ (h.coincidencia * 100)|int ~ '%') if h.coincidencia >= 0.6 }}</div></td>
+                <td><select class="form-select form-select-sm" name="tipo_{{ i }}">{% for t in tipos %}<option {% if t == h.tipo %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
+                <td><select class="form-select form-select-sm" name="etiqueta_{{ i }}">{% for e in etiquetas %}<option {% if e == h.etiqueta %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></td>
+                <td><select class="form-select form-select-sm" name="rango_{{ i }}">{% for r in rangos %}<option {% if r == h.rango %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></td>
+            </tr>
+            {% endfor %}</tbody>
+        </table>
+        </div>
+        <div class="card-body border-top d-flex align-items-center">
+            <span class="small text-muted">Confianza alta: nombre y contenido coinciden · media: solo el contenido · baja: solo el nombre (revísala).</span>
+            {% if session.rol == 'Administrador' %}<button class="btn btn-atalaya ms-auto"><i class="bi bi-tags"></i> Clasificar seleccionadas</button>{% endif %}
+        </div>
+    </form>
+    {% else %}
+    <div class="card-body text-muted small">No se encontraron columnas sensibles nuevas en {{ bd }}.</div>
+    {% endif %}
+</div>
+{% endif %}
+
+{% if bd %}
+<div class="row g-3">
+    <div class="col-xl-8"><div class="card h-100">
+        <div class="card-header">Columnas clasificadas en {{ bd }} <span class="badge bg-secondary ms-1">{{ existentes|length }}</span></div>
+        <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead><tr><th>Columna</th><th>Tipo de información</th><th>Etiqueta</th><th>Rango</th><th></th></tr></thead>
+            <tbody>{% for e in existentes %}
+            <tr><td class="mono small">{{ e.esquema }}.{{ e.tabla }}.<strong>{{ e.columna }}</strong></td>
+                <td class="small">{{ e.tipo }}</td>
+                <td><span class="badge {{ 'text-bg-danger' if 'Highly' in (e.etiqueta or '') else 'text-bg-warning' }}">{{ e.etiqueta }}</span></td>
+                <td class="small">{{ e.rango }}</td>
+                <td class="text-end">{% if session.rol == 'Administrador' %}
+                    <form method="post" action="{{ url_for('clasificacion.quitar', id_servidor=srv.id_servidor) }}" onsubmit="return confirm('¿Quitar la clasificación?')">
+                        {% for k in ['esquema', 'tabla', 'columna'] %}<input type="hidden" name="{{ k }}" value="{{ e[k] }}">{% endfor %}
+                        <input type="hidden" name="bd" value="{{ bd }}">
+                        <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-x"></i></button></form>{% endif %}</td></tr>
+            {% else %}<tr><td colspan="5" class="text-center text-muted py-3">Aún no hay columnas clasificadas. Pulsa «Detectar columnas sensibles».</td></tr>{% endfor %}</tbody>
+        </table>
+        </div>
+    </div></div>
+    <div class="col-xl-4"><div class="card h-100">
+        <div class="card-header">Por tipo de información</div>
+        <div class="card-body">{% if por_tipo %}<canvas id="graficaTipos" height="220"></canvas>{% else %}<p class="small text-muted mb-0">Sin datos.</p>{% endif %}</div>
+        <div class="card-body border-top small text-muted">
+            La clasificación se guarda en la propia base (<span class="mono">sys.sensitivity_classifications</span>), se ve en SSMS y la usa la auditoría de SQL Server.
+            Los valores de ejemplo se muestran enmascarados y no se guardan.
+        </div>
+    </div></div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('marcarTodas')?.addEventListener('change', e => document.querySelectorAll('.fila').forEach(c => c.checked = e.target.checked));
+{% if por_tipo %}
+const porTipo = {{ por_tipo | tojson }};
+new Chart(document.getElementById('graficaTipos'), {
+    type: 'doughnut',
+    data: { labels: Object.keys(porTipo), datasets: [{ data: Object.values(porTipo),
+            backgroundColor: [PALETA.vino, PALETA.rosa, PALETA.palido, PALETA.cacao, '#C58B1F', '#3E8E5E', '#8A6A6C'] }] },
+    options: { plugins: { legend: { position: 'bottom' } }, cutout: '60%' }
+});
+{% endif %}
+</script>
+{% endblock %}
