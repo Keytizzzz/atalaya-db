@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block titulo %}Desempeño{% endblock %}
+{% block contenido %}
+
+{% if not servidores %}
+<div class="card"><div class="card-body text-center py-5">
+    <i class="bi bi-speedometer2 fs-1" style="color: var(--at-vino)"></i>
+    <p class="mt-2">Primero enrola un servidor para ver su desempeño.</p>
+    <a class="btn btn-atalaya" href="{{ url_for('servidores.nuevo') }}">Enrolar servidor</a>
+</div></div>
+{% else %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% include "_selector_servidor.html" %}
+    <div class="form-check form-switch ms-3 mb-0 small">
+        <input class="form-check-input" type="checkbox" id="autoRefrescar">
+        <label class="form-check-label text-muted" for="autoRefrescar">Actualizar cada 10 s</label>
+    </div>
+    {% if session.rol == 'Administrador' %}
+    <form method="post" action="{{ url_for('desempeno.bloqueo_demo', id_servidor=srv.id_servidor) }}" class="ms-auto">
+        <button class="btn btn-sm btn-outline-secondary" title="Abre una transacción en TiendaDemo y otra sesión que queda esperando (60 s)">
+            <i class="bi bi-lock"></i> Generar bloqueo de ejemplo</button>
+    </form>
+    {% endif %}
+</div>
+
+{% if error %}<div class="alert alert-danger"><i class="bi bi-exclamation-triangle"></i> {{ error }}</div>{% endif %}
+
+<div class="row g-3 mb-3">
+    {% for etiqueta, valor, color in [
+        ('Sesiones de usuario', resumen.sesiones, '#75151D'),
+        ('Ejecutando ahora', resumen.activas, '#9E5151'),
+        ('Bloqueadas', resumen.bloqueadas, '#B3261E'),
+        ('Con transacción abierta', resumen.transacciones, '#C58B1F')] %}
+    <div class="col-md-3"><div class="card at-kpi h-100" style="--kpi-color: {{ color }}"><div class="card-body">
+        <div class="etiqueta">{{ etiqueta }}</div><div class="valor">{{ valor }}</div>
+    </div></div></div>
+    {% endfor %}
+</div>
+
+{% if bloqueos %}
+<div class="card mb-3" style="border-color: #e9c3c0">
+    <div class="card-header text-danger"><i class="bi bi-diagram-3"></i> Bloqueos detectados</div>
+    <ul class="list-group list-group-flush">
+    {% for b in bloqueos %}
+        <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+            <span class="badge text-bg-danger">Head blocker · sesión {{ b.session_id }}</span>
+            <span class="small">{{ b.sesion.login or '—' }} · {{ b.sesion.programa or '' }} · {{ b.sesion.base_datos or '' }}</span>
+            <span class="small text-muted">bloquea a {{ b.bloqueadas|length }} sesión(es): {{ b.bloqueadas|join(', ') }}</span>
+            {% if session.rol == 'Administrador' %}
+            <form method="post" action="{{ url_for('desempeno.terminar', id_servidor=srv.id_servidor) }}" class="ms-auto"
+                  onsubmit="return confirm('¿Terminar la sesión {{ b.session_id }}? Su transacción se revertirá.')">
+                <input type="hidden" name="session_id" value="{{ b.session_id }}">
+                <button class="btn btn-sm btn-outline-danger"><i class="bi bi-x-octagon"></i> Terminar (KILL)</button>
+            </form>
+            {% endif %}
+            {% if b.sesion.texto %}<pre class="mono small bg-light p-2 rounded w-100 mb-0" style="white-space: pre-wrap">{{ b.sesion.texto[:500] }}</pre>{% endif %}
+        </li>
+    {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+    <div class="col-xl-7"><div class="card h-100">
+        <div class="card-header">Esperas principales (desde el último reinicio)</div>
+        <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead><tr><th>Espera</th><th style="width: 150px">% del total</th><th class="text-end">Segundos</th><th class="text-end">Prom. ms</th></tr></thead>
+            <tbody>{% for e in esperas %}
+            <tr title="{{ e.que_revisar }}">
+                <td><span class="mono small fw-semibold">{{ e.tipo }}</span><div class="small text-muted">{{ e.que_es }}</div></td>
+                <td><div class="d-flex align-items-center gap-2"><div class="at-barra flex-grow-1"><span style="width: {{ e.porcentaje }}%; background: var(--at-vino)"></span></div>
+                    <span class="mono small">{{ e.porcentaje }}%</span></div></td>
+                <td class="text-end mono small">{{ '{:,}'.format(e.segundos) }}</td>
+                <td class="text-end mono small">{{ e.promedio_ms or 0 }}</td>
+            </tr>
+            {% else %}<tr><td colspan="4" class="text-center text-muted py-3">Sin datos.</td></tr>{% endfor %}</tbody>
+        </table>
+        </div>
+    </div></div>
+    <div class="col-xl-5"><div class="card h-100">
+        <div class="card-header">Qué revisar</div>
+        <ul class="list-group list-group-flush small">
+        {% for e in esperas[:5] if e.que_revisar %}
+            <li class="list-group-item"><span class="mono fw-semibold">{{ e.tipo }}</span><br>{{ e.que_revisar }}</li>
+        {% else %}<li class="list-group-item text-muted">Las esperas principales no indican un problema conocido.</li>{% endfor %}
+        </ul>
+    </div></div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header d-flex align-items-center">Consultas más pesadas (caché de planes)
+        <div class="btn-group btn-group-sm ms-auto">
+            {% for clave, texto in [('cpu', 'CPU'), ('lecturas', 'Lecturas'), ('duracion', 'Duración'), ('ejecuciones', 'Ejecuciones')] %}
+            <a class="btn btn-outline-secondary {% if orden == clave %}active{% endif %}" style="text-transform:none;letter-spacing:0"
+               href="{{ url_for('desempeno.principal', servidor=srv.id_servidor, orden=clave) }}">{{ texto }}</a>{% endfor %}
+        </div>
+    </div>
+    <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+        <thead><tr><th>Consulta</th><th>Base</th><th class="text-end">Ejecuciones</th><th class="text-end">CPU total</th>
+            <th class="text-end">CPU prom.</th><th class="text-end">Lecturas prom.</th><th class="text-end">Duración prom.</th></tr></thead>
+        <tbody>{% for c in consultas %}
+        <tr>
+            <td class="mono small" style="max-width: 460px"><span class="d-inline-block text-truncate" style="max-width: 440px" title="{{ c.texto }}">{{ c.objeto ~ ' · ' if c.objeto }}{{ c.texto }}</span></td>
+            <td class="mono small">{{ c.base_datos or '—' }}</td>
+            <td class="text-end mono small">{{ '{:,}'.format(c.ejecuciones) }}</td>
+            <td class="text-end mono small">{{ '{:,}'.format(c.cpu_ms) }} ms</td>
+            <td class="text-end mono small">{{ '{:,}'.format(c.cpu_prom_ms) }} ms</td>
+            <td class="text-end mono small">{{ '{:,}'.format(c.lecturas_prom) }}</td>
+            <td class="text-end mono small">{{ '{:,}'.format(c.duracion_prom_ms) }} ms</td>
+        </tr>
+        {% else %}<tr><td colspan="7" class="text-center text-muted py-3">La caché de planes está vacía.</td></tr>{% endfor %}</tbody>
+    </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Sesiones de usuario</div>
+    <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+        <thead><tr><th>Sesión</th><th>Login / programa</th><th>Base</th><th>Estado</th><th>Espera</th><th>Bloqueada por</th>
+            <th class="text-end">CPU</th><th class="text-end">Segundos</th><th>Sentencia</th></tr></thead>
+        <tbody>{% for s in sesiones %}
+        <tr class="{% if s.blocking_session_id %}table-danger{% endif %}">
+            <td class="mono">{{ s.session_id }}{% if s.transacciones %} <i class="bi bi-hourglass-split text-warning" title="Transacción abierta"></i>{% endif %}</td>
+            <td class="small">{{ s.login }}<div class="text-muted" style="font-size: .72rem">{{ (s.programa or '')[:40] }}</div></td>
+            <td class="mono small">{{ s.base_datos or '—' }}</td>
+            <td class="small">{{ s.estado or s.estado_sesion }}</td>
+            <td class="mono small">{{ s.espera or '—' }}{% if s.espera_ms %} · {{ s.espera_ms }} ms{% endif %}</td>
+            <td class="mono">{{ s.blocking_session_id or '—' }}</td>
+            <td class="text-end mono small">{{ '{:,}'.format(s.cpu_ms or 0) }}</td>
+            <td class="text-end mono small">{{ s.segundos if s.segundos is not none else '—' }}</td>
+            <td class="mono small"><span class="d-inline-block text-truncate" style="max-width: 280px" title="{{ s.texto }}">{{ s.texto or '' }}</span></td>
+        </tr>
+        {% else %}<tr><td colspan="9" class="text-center text-muted py-3">No hay sesiones de usuario.</td></tr>{% endfor %}</tbody>
+    </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const auto = document.getElementById('autoRefrescar');
+if (auto) {
+    auto.checked = sessionStorage.getItem('atalayaDesempenoAuto') === '1';
+    auto.addEventListener('change', () => { sessionStorage.setItem('atalayaDesempenoAuto', auto.checked ? '1' : '0'); if (auto.checked) location.reload(); });
+    if (auto.checked) setTimeout(() => location.reload(), 10000);
+}
+</script>
+{% endblock %}
