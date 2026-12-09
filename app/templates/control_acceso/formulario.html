@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_campos.html" import campo %}
+{% block titulo %}{{ 'Editar usuario' if editando else 'Nuevo usuario' }}{% endblock %}
+{% block contenido %}
+<div class="d-flex align-items-center gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('control_acceso.principal') }}"><i class="bi bi-arrow-left"></i> Volver</a>
+    <h2 class="h3 mb-0 ms-2">{{ 'Editar ' ~ usuario.nombre if editando else 'Nuevo usuario' }}</h2>
+    {% if editando %}<span class="badge bg-secondary">{{ estado }}</span>{% endif %}
+</div>
+
+{% if errores.general %}<div class="alert alert-danger"><i class="bi bi-exclamation-triangle"></i> {{ errores.general }}</div>{% endif %}
+
+<form method="post" novalidate>
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="card mb-3"><div class="card-header">Datos de la cuenta</div><div class="card-body">
+            {{ campo('nombre', 'Nombre completo', datos.nombre, errores=errores) }}
+            {{ campo('correo', 'Correo electrónico', datos.correo, tipo='email', errores=errores) }}
+
+            <label class="form-label small fw-semibold">Rol <span class="text-danger">*</span></label>
+            {% for r in roles %}
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="id_rol" id="rol{{ r.id_rol }}" value="{{ r.id_rol }}" {% if datos.id_rol|string == r.id_rol|string %}checked{% endif %}>
+                <label class="form-check-label" for="rol{{ r.id_rol }}"><strong>{{ r.nombre }}</strong> <span class="small text-muted">· {{ r.descripcion }}</span></label>
+            </div>
+            {% endfor %}
+            {% if errores.id_rol %}<div class="text-danger small">{{ errores.id_rol }}</div>{% endif %}
+
+            <div class="row mt-3">
+                <div class="col-md-6">{{ campo('fecha_expiracion', 'Fecha de expiración', datos.fecha_expiracion, tipo='date', errores=errores, requerido=false, ayuda='Vacío = la cuenta no expira') }}</div>
+                <div class="col-md-6 pt-md-4">
+                    <div class="form-check form-switch mt-2">
+                        <input class="form-check-input" type="checkbox" role="switch" id="activo" name="activo" {% if datos.activo %}checked{% endif %}>
+                        <label class="form-check-label fw-semibold" for="activo">Cuenta habilitada</label>
+                    </div>
+                </div>
+            </div>
+        </div></div>
+
+        {% if not editando %}
+        <div class="card"><div class="card-header">Contraseña inicial</div><div class="card-body">
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="modo_password" id="pwGenerar" value="generar" checked>
+                <label class="form-check-label" for="pwGenerar">Generar una contraseña temporal segura (se muestra una sola vez)</label>
+            </div>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="modo_password" id="pwManual" value="manual" {% if errores.password %}checked{% endif %}>
+                <label class="form-check-label" for="pwManual">Escribirla yo</label>
+            </div>
+            <input type="password" class="form-control {% if errores.password %}is-invalid{% endif %}" name="password" id="password" autocomplete="new-password"
+                   placeholder="Mínimo 8 caracteres, mayúscula, minúscula y número">
+            {% if errores.password %}<div class="invalid-feedback">{{ errores.password }}</div>{% endif %}
+            <div class="form-text">Se guarda únicamente su hash bcrypt.</div>
+        </div></div>
+        {% endif %}
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card"><div class="card-header d-flex align-items-center">Acceso por servidor
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-auto py-0" id="marcarTodos">Marcar todos</button></div>
+            <div class="card-body">
+                <p class="small text-muted">Marca las instancias que este usuario podrá ver y administrar. Los administradores ven todas aunque no estén marcadas.</p>
+                {% for s in servidores %}
+                <div class="form-check border rounded p-2 ps-5 mb-2">
+                    <input class="form-check-input servidor" type="checkbox" name="servidores" value="{{ s.id_servidor }}" id="srv{{ s.id_servidor }}"
+                           {% if s.id_servidor in datos.servidores %}checked{% endif %}>
+                    <label class="form-check-label w-100" for="srv{{ s.id_servidor }}"><strong>{{ s.alias }}</strong>
+                        <span class="mono small text-muted ms-2">{{ s.direccion }},{{ s.puerto }}</span></label>
+                </div>
+                {% else %}<p class="text-muted small mb-0">Aún no hay servidores enrolados.</p>{% endfor %}
+            </div>
+        </div>
+        <button class="btn btn-atalaya w-100 mt-3"><i class="bi bi-check-lg"></i> {{ 'Guardar cambios' if editando else 'Crear usuario' }}</button>
+    </div>
+</div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('marcarTodos')?.addEventListener('click', () => {
+    const casillas = [...document.querySelectorAll('.servidor')];
+    const marcar = casillas.some(c => !c.checked);
+    casillas.forEach(c => c.checked = marcar);
+});
+const pw = document.getElementById('password');
+function revisarPw() { if (pw) pw.disabled = !document.getElementById('pwManual').checked; }
+document.querySelectorAll('input[name=modo_password]').forEach(e => e.addEventListener('change', revisarPw));
+revisarPw();
+</script>
+{% endblock %}
